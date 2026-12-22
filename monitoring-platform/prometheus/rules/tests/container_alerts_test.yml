@@ -1,0 +1,94 @@
+rule_files:
+  - /etc/prometheus/rules/container_alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'container_last_seen{container="prometheus",instance="cadvisor:8080",name="/docker/prometheus"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="alertmanager",instance="cadvisor:8080",name="/docker/alertmanager"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="grafana",instance="cadvisor:8080",name="/docker/grafana"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="node-exporter",instance="cadvisor:8080",name="/docker/node-exporter"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="cadvisor",instance="cadvisor:8080",name="/docker/cadvisor"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="loki",instance="cadvisor:8080",name="/docker/loki"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="promtail",instance="cadvisor:8080",name="/docker/promtail"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="nginx",instance="cadvisor:8080",name="/docker/nginx"}'
+        values: '0+1x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ContainerDown
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'container_last_seen{container="prometheus",instance="cadvisor:8080",name="/docker/prometheus"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="alertmanager",instance="cadvisor:8080",name="/docker/alertmanager"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="grafana",instance="cadvisor:8080",name="/docker/grafana"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="node-exporter",instance="cadvisor:8080",name="/docker/node-exporter"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="cadvisor",instance="cadvisor:8080",name="/docker/cadvisor"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="loki",instance="cadvisor:8080",name="/docker/loki"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="promtail",instance="cadvisor:8080",name="/docker/promtail"}'
+        values: '0+1x12'
+      - series: 'container_last_seen{container="nginx",instance="cadvisor:8080",name="/docker/nginx"}'
+        values: '0+1x3'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ContainerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              container: nginx
+            exp_annotations:
+              summary: '容器 nginx 已停止运行'
+              description: '容器 nginx 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
+
+  - interval: 1m
+    input_series:
+      - series: 'container_last_seen{container="prometheus",instance="cadvisor:8080",name="/docker/prometheus"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="alertmanager",instance="cadvisor:8080",name="/docker/alertmanager"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="grafana",instance="cadvisor:8080",name="/docker/grafana"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="node-exporter",instance="cadvisor:8080",name="/docker/node-exporter"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="cadvisor",instance="cadvisor:8080",name="/docker/cadvisor"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="loki",instance="cadvisor:8080",name="/docker/loki"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="promtail",instance="cadvisor:8080",name="/docker/promtail"}'
+        values: '0+1x3'
+      - series: 'container_last_seen{container="nginx",instance="cadvisor:8080",name="/docker/nginx"}'
+        values: '0+1x3'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ContainerDown
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor",instance="cadvisor:8080"}'
+        values: '1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CadvisorDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: cadvisor
+              instance: cadvisor:8080
+            exp_annotations:
+              summary: '容器监控采集组件 cAdvisor 不可用'
+              description: 'Prometheus 已连续 1 分钟无法抓取 cAdvisor（cadvisor:8080），容器 CPU/内存/状态指标将缺失，请检查 cadvisor 容器。'

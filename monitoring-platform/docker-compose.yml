@@ -1,0 +1,266 @@
+# =====================================================================
+# 《基于 Docker 容器化的服务器监控与日志分析平台》
+# 第三~六阶段：监控平台基础环境 + 指标监控 + 日志分析
+# 组件：Prometheus / Grafana / Node Exporter / cAdvisor / Loki / Promtail
+# 使用：docker compose up -d
+# 文档：见同目录 README.md
+# =====================================================================
+
+name: monitoring
+
+networks:
+  # 自定义 Docker 网络：bridge 驱动，服务间用服务名互访
+  monitoring-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+          gateway: 172.28.0.1
+
+volumes:
+  # 命名卷：数据保存在 Docker 管理目录，容器删除不丢数据
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  # 日志存储：Loki 索引 + chunk 数据（保留策略见 loki/config.yml）
+  loki-data:
+    driver: local
+  # Alertmanager 数据（静默/通知状态持久化，重启不丢）
+  alertmanager-data:
+    driver: local
+  # Promtail 采集断点（positions）：持久化后容器重建不丢位点，
+  # 避免日志从头重复推送（原来写在容器 /tmp 里，重建即丢失）
+  promtail-positions:
+    driver: local
+
+services:
+  # ---------------------------------------------------------------
+  # 1. Prometheus：指标采集 / 存储 / 告警计算（TSDB）
+  # ---------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.53.1
+    container_name: prometheus
+    restart: unless-stopped          # 容器退出/宿主机重启后自动拉起
+    hostname: prometheus
+    networks:
+      - monitoring-net
+    ports:
+      - "9090:9090"                  # 对外暴露：Prometheus Web UI / API
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./prometheus/targets:/etc/prometheus/targets:ro   # 动态目标清单（file_sd_configs）
+      - prometheus-data:/prometheus  # TSDB 数据持久化到命名卷
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}'  # 时序数据保留天数（.env 可配）
+      - '--web.enable-lifecycle'              # 支持热加载配置
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # 容器内访问宿主机地址
+    healthcheck:                      # 健康检查：Grafana/Loki 等依赖方据此判断就绪
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------
+  # 1.5 Alertmanager：告警接收 / 分组 / 抑制 / 通知分发
+  # ---------------------------------------------------------------
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: alertmanager
+    restart: unless-stopped
+    hostname: alertmanager
+    networks:
+      - monitoring-net
+    ports:
+      - "9093:9093"                  # 对外暴露：Alertmanager Web UI / API
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./alertmanager/templates:/etc/alertmanager/templates:ro  # 通知模板
+      - alertmanager-data:/alertmanager          # 静默/通知状态持久化
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--web.external-url=${AM_EXTERNAL_URL:-http://localhost:9093}'   # Web UI 外部访问地址（.env 可配）
+    healthcheck:                      # 健康检查：给依赖方（grafana 等）提供就绪信号
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # 告警 Webhook 需回连宿主机通知网关
+    depends_on:
+      prometheus:
+        condition: service_started    # 仅需先启动 Prometheus（AM 无硬依赖）
+
+  # ---------------------------------------------------------------
+  # 2. Grafana：统一可视化（数据源/看板自动配置）
+  # ---------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: grafana
+    restart: unless-stopped
+    hostname: grafana
+    networks:
+      - monitoring-net
+    ports:
+      - "3000:3000"                  # 对外暴露：Grafana Web UI
+    volumes:
+      - grafana-data:/var/lib/grafana            # 配置/插件/看板持久化
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro  # 自动注册数据源/看板
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro  # 看板 JSON 文件
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GF_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:-admin123}
+      - GF_USERS_ALLOW_SIGN_UP=false            # 禁止自助注册
+    depends_on:
+      prometheus:
+        condition: service_healthy    # 等 Prometheus 健康后再起，避免数据源一开始就不可用
+      alertmanager:
+        condition: service_healthy    # Grafana 若配置 AM 数据源/告警，需其已就绪
+
+  # ---------------------------------------------------------------
+  # 3. Node Exporter：宿主机（容器所在主机）指标采集
+  # ---------------------------------------------------------------
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: node-exporter
+    restart: unless-stopped
+    hostname: node-exporter
+    networks:
+      - monitoring-net
+    ports:
+      - "9100:9100"                  # 对外暴露 /metrics（供 Prometheus 拉取）
+    command:
+      - '--path.rootfs=/host'        # 采集宿主机 /proc /sys 等
+    pid: host                        # 共享宿主机 PID 命名空间，看到全部进程
+    volumes:
+      - /:/host:ro                    # 只读挂载宿主机根文件系统（不用 rslave：宿主机 / 非 shared/slave mount 时会导致容器无法启动）
+    # Node Exporter 指标默认只暴露给监控网络；9100 端口暴露可按需收紧
+
+  # ---------------------------------------------------------------
+  # 4. cAdvisor：容器运行时指标采集（CPU/内存/网络/磁盘）
+  # ---------------------------------------------------------------
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: cadvisor
+    restart: unless-stopped
+    hostname: cadvisor
+    networks:
+      - monitoring-net
+    ports:
+      - "8080:8080"                  # 对外暴露 /metrics（供 Prometheus 拉取）
+    privileged: true                 # 需要访问宿主机 cgroups/设备信息
+    volumes:
+      - /:/rootfs:ro                 # 只读挂载根文件系统
+      - /var/run:/var/run:ro         # 读取容器运行时信息
+      - /sys:/sys:ro                 # 读取 cgroups 信息
+      - /var/lib/docker/:/var/lib/docker:ro  # 读取镜像/容器元数据
+    devices:
+      - /dev/kmsg                    # 读取内核日志（容器指标必需）
+
+  # ---------------------------------------------------------------
+  # 5. Loki：日志聚合存储 / 查询引擎（LogQL）
+  # ---------------------------------------------------------------
+  loki:
+    image: grafana/loki:3.2.1
+    container_name: loki
+    restart: unless-stopped
+    hostname: loki
+    networks:
+      - monitoring-net
+    ports:
+      - "3100:3100"                  # 对外暴露：Loki HTTP API（查询/推送，Grafana 数据源）
+    volumes:
+      - ./loki/config.yml:/etc/loki/config.yml:ro   # Loki 配置
+      - loki-data:/loki              # 日志索引 + chunk 数据持久化到命名卷
+    command:
+      - '-config.file=/etc/loki/config.yml'
+    # Loki 与 Prometheus 无依赖关系，故不设置 depends_on
+    # （原 depends_on prometheus 仅为顺序，会让 Loki 卡在 Created 等待）
+
+  # ---------------------------------------------------------------
+  # 6. Promtail：日志采集代理（Docker 容器日志 + Nginx 访问日志 → Loki）
+  # ---------------------------------------------------------------
+  promtail:
+    image: grafana/promtail:3.2.1
+    container_name: promtail
+    restart: unless-stopped
+    hostname: promtail
+    networks:
+      - monitoring-net
+    ports:
+      - "9080:9080"                  # 对外暴露：Promtail 状态页 / 指标页（/targets 查看采集进度）
+    volumes:
+      - ./promtail/config.yml:/etc/promtail/config.yml:ro
+      - /var/log/nginx:/var/log/nginx:ro     # 挂载 Nginx 日志目录（JSON 格式访问日志）
+      - /var/run/docker.sock:/var/run/docker.sock:ro  # 读取 Docker 容器元数据，采集容器日志
+      - promtail-positions:/positions          # 采集断点持久化（防止重建后重复推送）
+    command:
+      - '-config.file=/etc/promtail/config.yml'
+    depends_on:
+      loki:
+        condition: service_started    # 先启动 Loki（Promtail 有推送重试，无需等就绪）
+
+  # ---------------------------------------------------------------
+  # 7.（示例）业务容器：以 Nginx 为例，展示日志如何被采集
+  #    nginx/nginx.conf 已将 access.log 配置为 JSON 格式；日志目录 bind mount
+  #    到宿主机 /var/log/nginx，Promtail 按 logtype=access/error 分别采集，
+  #    JSON 行解析出 status / request_time 等结构化字段。
+  #    真实业务容器（Java/Go/Python 服务）结构同理：挂载日志目录 + 统一 JSON 格式。
+  #    示例仅供演示，可按需注释或删除。
+  # ---------------------------------------------------------------
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: nginx
+    restart: unless-stopped
+    mem_limit: 256M                  # 示例业务容器配置内存限额：使 cAdvisor 的 container_spec_memory_limit_bytes 有真实值，容器内存使用率告警/看板才可验证
+    hostname: nginx
+    networks:
+      - monitoring-net
+    ports:
+      - "8081:80"                  # 对外暴露：示例业务入口（端口不与 cAdvisor 8080 冲突）
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro  # JSON 格式访问日志（见 nginx/nginx.conf）
+      - /var/log/nginx:/var/log/nginx:rw            # 日志目录同时供 Promtail 采集
+    depends_on:
+      promtail:
+        condition: service_started    # 先起采集器，再起业务容器（可选的顺序稳定性优化）
+    # access.log 为 JSON（Promtail 按 json 解析），error.log 为纯文本；
+    # 两者均由 Promtail 文件采集，用 logtype 标签区分。
+
+  # ---------------------------------------------------------------
+  # 8.（示例）Webhook 通知接收器：Alertmanager 告警通知的演示网关
+  #    功能：接收 Alertmanager POST 的告警 JSON，把通知摘要打印到 stdout，
+  #          由 Promtail（docker_sd）自动采集进 Loki，可查询
+  #          {container="webhook-receiver"} 验证"告警 → 通知"链路。
+  #    说明：生产环境替换为钉钉/企业微信/飞书机器人或真实通知网关，
+  #          只需修改 alertmanager/alertmanager.yml 中各 receiver 的 URL。
+  # ---------------------------------------------------------------
+  webhook-receiver:
+    image: python:3.12-alpine
+    container_name: webhook-receiver
+    restart: unless-stopped
+    hostname: webhook-receiver
+    networks:
+      - monitoring-net
+    ports:
+      - "5001:5001"                  # 对外暴露：本机可直接访问/测试
+    volumes:
+      - ./webhook/server.py:/app/server.py:ro
+    command:
+      - 'python3'
+      - '-u'
+      - '/app/server.py'
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5001/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+

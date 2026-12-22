@@ -1,0 +1,15 @@
+# Grafana Alerting Provisioning 占位文件
+# 当前未配置告警规则/通知策略，保留空占位即可。
+# 目的：Grafana 默认会扫描 /etc/grafana/provisioning/alerting 目录，
+# 若目录不存在会在启动日志中报错（level=error）：
+#   "can't read alerting provisioning files from directory"
+# 通过 Git 保留该目录，确保任何环境 clone 后 docker compose up 都不会报此错。
+# 后续阶段添加 Alertmanager 时，可在此补充：
+#   - alertRules（告警规则）
+#   - contactPoints（通知渠道，如钉钉/企业微信）
+#   - notificationPolicies（通知策略/路由）
+apiVersion: 1
+
+alertRules: []
+contactPoints: []
+notificationPolicies: []

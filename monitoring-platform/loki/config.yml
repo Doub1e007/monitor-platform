@@ -1,0 +1,92 @@
+# =====================================================================
+# Loki 配置 config.yml
+# 项目：《基于 Docker 容器化的服务器监控与日志分析平台》
+# 功能：日志聚合存储 / 查询引擎（与 Prometheus 共用一套标签体系）
+# 使用：由 docker-compose 以 bind mount 挂载进 loki 容器
+# 文档：见 docs/LOKI.md（日志流转流程 / LogQL 查询案例 / 企业排查场景）
+# =====================================================================
+
+auth_enabled: false
+
+# ---------------------------------------------------------------------
+# 1. server —— HTTP / gRPC 监听
+# ---------------------------------------------------------------------
+server:
+  http_listen_port: 3100          # HTTP API 端口（Promtail 推送 / LogQL 查询 / Grafana 数据源）
+  grpc_listen_port: 9096          # gRPC 端口（内部通信，多实例/单实例均可）
+
+# ---------------------------------------------------------------------
+# 2. common —— 通用配置（path_prefix 是各存储路径的基准目录）
+#    Loki 3.x 推荐将常见配置集中在 common 段，实例数/存储后端改动时
+#    只需调整这里，可维护性最好。
+# ---------------------------------------------------------------------
+common:
+  path_prefix: /loki              # 所有本地存储的基准目录
+  replication_factor: 1           # 单实例部署；生产多副本时设为 >=3
+  storage:
+    filesystem:                   # 存储后端：本地文件系统（单机场景）
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  ring:
+    kvstore:
+      store: inmemory             # 单实例用内存版一致性哈希环即可
+
+# ---------------------------------------------------------------------
+# 3. schema_config —— 存储 Schema（日志索引与 chunk 的组织方式）
+#    Loki 的 schema 一旦写入数据后不可随意变更（只能新增一段），
+#    新环境务必从 v13 起步，为将来平滑升级留足空间。
+# ---------------------------------------------------------------------
+schema_config:
+  configs:
+    - from: 2024-01-01           # 该 schema 生效起始日期（需早于首次写入时间）
+      store: tsdb                # 索引存储引擎（Loki 3.x 默认，替代旧 boltdb-shipper）
+      object_store: filesystem   # chunk 存储
+      schema: v13                # 当前最新稳定 schema 版本
+      index:
+        prefix: index_           # 索引前缀
+        period: 24h              # 索引按天分表，便于按天做生命周期管理
+
+# ---------------------------------------------------------------------
+# 4. limits_config —— 查询 / 摄入限制（企业运维重点调优项）
+# ---------------------------------------------------------------------
+limits_config:
+  # 单条日志最大字节数：超限时默认丢弃整行（max_line_size_truncate=false），
+  # 放大到 Loki 默认值，避免 Java 堆栈等长日志被拒收
+  max_line_size: 256KB
+
+  # 单次查询返回的最大日志行数（防止超大查询拖垮存储）
+  max_entries_limit_per_query: 5000
+
+  # 查询超时时间
+  query_timeout: 60s
+
+  # 摄入速率限制（每租户）：单实例按 4MB/s 配置，量大时调大
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+
+  # 单条流（同一组标签）每秒写入字节上限（注意单位是 B/s，不是"条/秒"）。
+  # 沿用 Loki 默认值，过小会让普通日志被 429 限流丢弃。
+  per_stream_rate_limit: 3MB
+  per_stream_rate_limit_burst: 15MB
+
+  # 日志保留期：Loki 3.x 的 retention_period 属于 limits_config，
+  # 由 compactor 按此值删除过期数据（14 天）
+  retention_period: 336h
+
+# ---------------------------------------------------------------------
+# 5. compactor —— 索引压缩与保留期清理
+#    段名必须是 compactor（不是 compactor_config），且需指定
+#    delete_request_store，否则 retention_enabled 无法生效。
+# ---------------------------------------------------------------------
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+# ---------------------------------------------------------------------
+# 7. table_manager / analytics 说明
+#    - 新 schema 下索引压缩由 compactor 负责，table_manager 已弃用，无需配置。
+#    - 统计上报默认关闭，避免生产环境外发数据。
+# ---------------------------------------------------------------------
+analytics:
+  reporting_enabled: false

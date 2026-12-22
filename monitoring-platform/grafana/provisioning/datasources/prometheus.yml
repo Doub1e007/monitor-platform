@@ -1,0 +1,14 @@
+# Grafana 数据源自动注册（Provisioning）
+# 启动时自动创建 Prometheus 数据源，无需手工在 UI 添加
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus        # 固定数据源 uid，与看板 JSON 中 datasource.uid 保持一致，避免自动生成导致看板找不到数据源
+    type: prometheus
+    access: proxy          # 数据由 Grafana 服务端代理访问，避免浏览器直连
+    url: http://prometheus:9090
+    isDefault: true        # 设为默认数据源
+    editable: false        # 禁止用户在 UI 修改数据源配置
+    jsonData:
+      timeInterval: 15s    # 与 Prometheus scrape_interval 保持一致

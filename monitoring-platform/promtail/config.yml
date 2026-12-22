@@ -1,0 +1,135 @@
+# =====================================================================
+# Promtail 配置 config.yml
+# 项目：《基于 Docker 容器化的服务器监控与日志分析平台》
+# 功能：日志采集代理 —— Docker 容器日志 + Nginx 访问日志 → Loki
+# 文档：见 docs/LOKI.md（日志流转流程 / LogQL 查询案例 / 企业排查场景）
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 1. server —— Promtail 自身状态页
+# ---------------------------------------------------------------------
+server:
+  http_listen_port: 9080          # 状态页 / 指标页（健康检查、采集统计）
+  grpc_listen_port: 0             # 关闭 gRPC（Promtail 无需对外提供 gRPC）
+
+# ---------------------------------------------------------------------
+# 2. clients —— 日志推送到哪里
+# ---------------------------------------------------------------------
+clients:
+  - url: http://loki:3100/loki/api/v1/push   # Loki 写入接口（Docker 网络内服务名）
+
+# ---------------------------------------------------------------------
+# 3. positions —— 采集断点记录（重要！）
+#    记录每个文件/容器日志"读到哪个位置"，Promtail 重启后从断点继续，
+#    避免重复推送或漏采。务必挂载到宿主机持久化目录。
+# ---------------------------------------------------------------------
+positions:
+  # 注意：必须与 docker-compose.yml 中 promtail-positions 命名卷（挂到 /positions）对应，
+  # 写在容器内非挂载路径（如 /tmp）会在容器重建后丢失，导致日志重复推送。
+  filename: /positions/positions.yaml
+
+# ---------------------------------------------------------------------
+# 4. scrape_configs —— 采集任务列表
+# ---------------------------------------------------------------------
+scrape_configs:
+
+  # =================================================================
+  # 任务 1：Docker 容器日志采集（使用 docker_sd_configs 服务发现）
+  # 企业用法：Promtail 连接 Docker Engine API，自动发现宿主机上所有
+  #           运行中的容器，逐个采集其 stdout/stderr，并自动附加
+  #           container / compose_service 等标签 —— 新增容器无需改配置。
+  # =================================================================
+  - job_name: docker
+    # ---- Docker 服务发现：读取容器元数据（名称/标签/镜像等）----
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock     # 连接宿主机 Docker（需挂载 docker.sock）
+        refresh_interval: 5s                   # 每 5s 刷新一次容器列表（新容器自动纳入）
+
+    # ---- 重打标签：把元数据变成查询标签 ----
+    # 企业运维习惯用 compose 服务名/容器名/镜像名检索日志，
+    # 这里统一映射到 container 标签，与 cAdvisor 侧口径保持一致。
+    relabel_configs:
+      # Promtail 不会自动给 docker_sd 的日志流打 job 标签（job_name 只用于
+      # 目标分组，不落到标签上）；不显式补的话，文档/看板里的 {job="docker"}
+      # 查询会恒为空。Loki 摄入时会按 discover_service_name 列表从 job /
+      # container 等标签推导 service_name，补了 job 后 service_name 也随之正确。
+      - target_label: job
+        replacement: 'docker'
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'                        # Docker 容器名形如 /nginx，去掉前导 /
+        target_label: container
+      - source_labels: ['__meta_docker_container_log_stream']
+        target_label: stream                  # stdout / stderr 分流
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        target_label: compose_service         # compose 服务名
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_project']
+        target_label: compose_project         # compose 项目名
+      - source_labels: ['__meta_docker_image']
+        target_label: image                   # 镜像名，便于按镜像查日志
+
+    # ---- 采集参数 ----
+    pipeline_stages:
+      # 容器日志直接来自 stdout/stderr，本身就是一行条日志，无需解析
+      - match:
+          selector: '{stream="stderr"}'
+          stages:
+            - regex:                          # 尝试提取 ERROR/WARN 级别到 level 标签（可选）
+                expression: '(?P<level>ERROR|WARN|FATAL)'
+            - labels:
+                level:                        # 有匹配才打标签，便于 {level="ERROR"} 快速过滤
+      # 默认 stdout 不额外处理
+
+  # =================================================================
+  # 任务 2：Nginx 访问日志采集（标准 JSON 格式 + 文件监听）
+  # 企业用法：Nginx 日志配置为 JSON（见 nginx/nginx.conf），Promtail
+  #           监听宿主机日志文件（或 Nginx 容器挂载目录），逐行解析成
+  #           结构化字段，支撑 LogQL 按状态码/耗时/IP 快速排查。
+  # 说明：access.log / error.log 分别作为独立 target，logtype 标签由
+  #       static_configs 显式声明（不能靠 relabel 从 __path__ 提取）。
+  # =================================================================
+  - job_name: nginx
+    # logtype 用静态标签显式声明：relabel_configs 阶段 __path__ 仍是
+    # 文件字面量/glob，无法从中提取 access/error，故不走 relabel。
+    static_configs:
+      - targets: ['localhost']
+        labels:
+          job: nginx
+          logtype: access
+          env: monitoring
+          __path__: /var/log/nginx/access.log
+      - targets: ['localhost']
+        labels:
+          job: nginx
+          logtype: error
+          env: monitoring
+          __path__: /var/log/nginx/error.log
+
+    # ---- 日志解析流水线 ----
+    pipeline_stages:
+      # 1) 剔除空行。切勿写 source: ''：显式空 source 会让 drop 从
+      #    extracted map 取空键（空串），'^\s*$' 恒匹配，导致每行都被丢弃。
+      - drop:
+          expression: '^\s*$'
+      # 2) 仅 access.log 是 JSON（由 nginx/nginx.conf 的 log_format 输出），
+      #    error.log 为纯文本，保留原文不做 JSON 解析。
+      - match:
+          selector: '{logtype="access"}'
+          stages:
+            - json:
+                expressions:
+                  remote_addr: remote_addr          # 客户端 IP
+                  remote_user: remote_user          # 认证用户
+                  time_local: time_local            # 本地时间
+                  request: request                  # 原始请求行（GET /api/xxx HTTP/1.1）
+                  status: status                    # HTTP 状态码
+                  body_bytes_sent: body_bytes_sent  # 响应体大小
+                  http_referer: http_referer        # 来源页
+                  http_user_agent: http_user_agent  # User-Agent
+                  request_time: request_time        # 请求耗时（秒）
+                  upstream_response_time: upstream_response_time  # 上游响应耗时
+            - timestamp:
+                source: time_local
+                format: '02/Jan/2006:15:04:05 -0700'
+      # 3) 说明：环境标签 env 由上方 static_configs 的 labels 静态声明。
+      #    labels 阶段的值是「已解析字段名」而非字面量（写 env: 'monitoring'
+      #    会去找名为 monitoring 的解析字段，取不到就什么也不打），故不用它。

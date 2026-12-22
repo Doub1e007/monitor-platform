@@ -1,0 +1,110 @@
+# =====================================================================
+# Prometheus 告警规则 —— Linux 服务器（宿主机）指标
+# 覆盖：CPU / 内存 / 磁盘空间 / 磁盘IO / 系统负载 / 主机宕机
+# 说明：
+#   - 告警规则由 Prometheus 按 global.evaluation_interval（15s）周期性评估
+#   - 每条规则必须含 expr（触发表达式）与 annotations（告警标题与说明）
+#   - 企业实践：告警阈值按环境分档（如 80%/90%），并通过 labels.severity
+#     区分级别，后续对接 Alertmanager 按级别路由通知
+#   - for: 表示指标持续满足条件达到该时长才触发，避免瞬时抖动误报
+#   - 本版本阈值与用户需求严格对齐：
+#       * CPU 使用率 > 90% 且持续 5 分钟
+#       * 内存使用率 > 85%
+#       * 磁盘剩余空间 < 10%（即使用率 > 90%）
+# =====================================================================
+groups:
+  # ---------------------------------------------------------------
+  # 主机基础监控组
+  # ---------------------------------------------------------------
+  - name: node_alerts
+    rules:
+
+      # ---- 1. 主机宕机（实例不可达）----
+      # 判断依据：up 指标为 0（Prometheus 抓取失败）持续 1 分钟
+      - alert: HostDown
+        expr: up{job="node-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '主机 {{ $labels.instance }} 不可达'
+          description: 'Prometheus 已连续 1 分钟无法抓取 {{ $labels.instance }} 的指标，服务器可能宕机或网络中断，请立即排查。'
+
+      # ---- 2. CPU 使用率过高（需求：>90% 持续 5 分钟）----
+      # 100 - idle 占比 = CPU 总使用率（rate 取 5 分钟平均）
+      - alert: HostHighCpuUsage
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '主机 {{ $labels.instance }} CPU 使用率超过 90%'
+          description: '{{ $labels.instance }} CPU 使用率已持续 5 分钟超过 90%，当前 {{ printf "%.1f" $value }}%。'
+
+      # ---- 3. 内存使用率过高（需求：>85%）----
+      # 基于可用内存反算使用率：1 - MemAvailable/MemTotal
+      - alert: HostHighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '主机 {{ $labels.instance }} 内存使用率超过 85%'
+          description: '{{ $labels.instance }} 内存使用率已持续 5 分钟超过 85%，当前 {{ printf "%.1f" $value }}%。'
+
+      # ---- 4. 磁盘剩余空间不足 10%（需求：剩余 < 10%）----
+      # 直接以"剩余空间 / 总空间 < 10%"判定，排除 tmpfs/overlay/squashfs 等虚拟文件系统
+      - alert: HostDiskSpaceLow
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.mountpoint }} 磁盘剩余空间不足 10%'
+          description: '{{ $labels.instance }} 挂载点 {{ $labels.mountpoint }} 剩余空间已不足 10%，当前仅剩 {{ printf "%.1f" $value }}%，请清理或扩容。'
+
+      # ---- 5. 磁盘使用率严重（剩余 < 5%，严重级）----
+      - alert: HostDiskSpaceCritical
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660"}) * 100 < 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.mountpoint }} 磁盘剩余空间严重不足'
+          description: '{{ $labels.instance }} 挂载点 {{ $labels.mountpoint }} 剩余空间已不足 5%，当前仅剩 {{ printf "%.1f" $value }}%，请立即清理或扩容。'
+
+      # ---- 6. 磁盘 IO 写入过高 ----
+      # node_disk_writes_completed_total 为累计值，用 rate 计算每秒写完成次数
+      - alert: HostHighDiskIoWrite
+        expr: rate(node_disk_writes_completed_total{device!~"loop.*|ram.*"}[5m]) > 500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 磁盘写 IO 过高'
+          description: '{{ $labels.instance }} 设备 {{ $labels.device }} 每秒写完成次数持续 10 分钟超过 500 次，当前 {{ printf "%.1f" $value }} 次/s。'
+
+      # ---- 7. 系统负载过高（Load Average）----
+      # 负载大于 CPU 核数时系统已过载；这里用 load1 对比 CPU 核数
+      - alert: HostHighLoadAverage
+        # count without (cpu, mode) 保留 instance/job/env/role/region，
+        # 与 node_load1 标签集一致；count by (instance) 只剩 instance，
+        # 向量匹配失败会导致规则永不触发。
+        expr: node_load1 > count without (cpu, mode) (node_cpu_seconds_total{mode="system"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 系统负载过高'
+          description: '{{ $labels.instance }} 1 分钟平均负载 {{ printf "%.2f" $value }} 已超过 CPU 核数，系统可能过载。'
+
+      # ---- 8. 磁盘预测满盘时间过短（可选，基于速率外推）----
+      # 按当前写入速率预测磁盘将在 4 小时内写满，提前告警
+      - alert: HostDiskWillFillIn4h
+        expr: predict_linear(node_filesystem_free_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660"}[1h], 4*3600) < 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.mountpoint }} 预计 4 小时内写满'
+          description: '{{ $labels.instance }} 挂载点 {{ $labels.mountpoint }} 按当前写入速率预计 4 小时内写满，请立即处理。'

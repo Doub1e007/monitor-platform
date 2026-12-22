@@ -1,0 +1,15 @@
+# Grafana 看板自动加载（Provisioning）
+# 扫描 dashboards 目录下的 JSON 看板文件并自动导入
+apiVersion: 1
+
+providers:
+  - name: 'monitoring'
+    orgId: 1
+    folder: 'Monitoring'              # 导入到该文件夹
+    type: file                        # 从本地 JSON 文件加载
+    disableDeletion: false            # 允许删除
+    updateIntervalSeconds: 30         # 每 30s 扫描一次目录（支持热更新）
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards  # 容器内看板 JSON 目录
+      foldersFromFilesStructure: false

@@ -1,0 +1,9 @@
+# Grafana 插件 Provisioning 占位文件
+# 当前未配置自动安装/管理插件，保留空占位即可。
+# 目的：Grafana 默认会扫描 /etc/grafana/provisioning/plugins 目录，
+# 若目录不存在会在启动日志中报错（level=error）：
+#   "Failed to read plugin provisioning files from directory"
+# 通过 Git 保留该目录，确保任何环境 clone 后 docker compose up 都不会报此错。
+apiVersion: 1
+
+plugins: []

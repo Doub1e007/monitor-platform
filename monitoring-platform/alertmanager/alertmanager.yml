@@ -1,0 +1,141 @@
+# =====================================================================
+# Alertmanager 告警配置 alertmanager.yml
+# 项目：《基于 Docker 容器化的服务器监控与日志分析平台》
+# 功能：接收 Prometheus 推送的告警，按路由规则去重/分组/抑制/静默，
+#       并通过接收器（Receiver）发送通知（本示例以 Webhook + 邮件演示）。
+# 说明：
+#   - 路由（route）：按 labels（severity / alertname / env）决定告警发到哪里
+#   - 接收器（receivers）：通知渠道，这里预置 webhook（通用）/ email（示例）
+#   - 抑制（inhibit_rules）：高等级告警触发时抑制低等级同类告警，避免告警风暴
+#   - 模板（templates）：自定义告警标题/正文格式，企业通知文案统一出口
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 1. 全局配置：所有路由/接收器的默认值
+# ---------------------------------------------------------------------
+global:
+  # 邮件通知（示例：需替换为真实 SMTP 配置；不使用邮件可删除本段）
+  smtp_smarthost: 'smtp.example.com:465'
+  smtp_from: 'alertmanager@example.com'
+  smtp_auth_username: 'alertmanager@example.com'
+  smtp_auth_password: 'CHANGE_ME'
+  smtp_require_tls: false
+
+  # 注意：repeat_interval / group_wait / group_interval 属于 route（见下方），
+  # 写在 global 段会导致 amtool check-config 校验失败（config.plain 无这些字段）。
+
+# ---------------------------------------------------------------------
+# 2. 路由规则：告警 → 接收器的分发策略（按优先级从上到下匹配，先命中先处理）
+# ---------------------------------------------------------------------
+route:
+  # 根路由：所有告警默认进入（receiver 必填，兜底接收器）
+  receiver: 'webhook-default'
+  group_by: ['alertname', 'instance', 'container']   # 分组键：同组告警合并通知
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  # 子路由：按告警级别/名称精确分发
+  routes:
+    # 关键告警（磁盘不足 / 容器停止）→ 邮件，continue 让告警继续匹配级别/分类路由
+    - matchers:
+        - alertname =~ "HostDiskSpace.*|ContainerDown"
+      receiver: 'email-ops'
+      continue: true
+
+    # 严重（critical）告警 → 高优通知渠道
+    - matchers:
+        - severity = "critical"
+      receiver: 'webhook-critical'
+      continue: true          # 继续匹配分类路由，实现"同一告警多渠道"
+
+    # 主机相关告警 → 主机接收器（匹配后停止）
+    - matchers:
+        - alertname =~ "Host.*"
+      receiver: 'webhook-host'
+
+    # 容器相关告警 → 容器接收器（匹配后停止）
+    - matchers:
+        - alertname =~ "Container.*"
+      receiver: 'webhook-container'
+    # 分类路由不再 continue：未匹配任何子路由的告警由根路由的
+    # webhook-default 兜底，避免默认接收器永远收不到告警。
+
+# ---------------------------------------------------------------------
+# 3. 接收器：通知渠道定义（每项对应一个 Webhook / 邮件 / 即时通讯机器人）
+#    本机演示使用 compose 内的 webhook-receiver 服务（webhook/server.py）：
+#    它接收告警 JSON 并打印通知摘要到标准输出，由 Promtail 采集进 Loki，
+#    可直接在 Grafana 查询 {container="webhook-receiver"} 验证通知送达。
+#    生产环境替换：
+#      钉钉机器人：https://oapi.dingtalk.com/robot/send?access_token=xxx
+#      企业微信机器人：https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
+#      飞书机器人：https://open.feishu.cn/open-apis/bot/v2/hook/xxx
+#    通用做法：Webhook 只做"透传"，由中间网关（如 Alertmanager Webhook
+#    Translator / 自研适配器）再转发到钉钉/企微/飞书。
+# ---------------------------------------------------------------------
+receivers:
+  # 默认兜底：通用 Webhook（指向 compose 内演示接收器 webhook-receiver）
+  - name: 'webhook-default'
+    webhook_configs:
+      - url: 'http://webhook-receiver:5001/alert'
+        send_resolved: true          # 告警恢复时也发送"恢复"通知（企业标配）
+        # 注意：Alertmanager 0.27 的 webhook_config 与 http_config 均无
+        # timeout 字段，写在任一处都会导致 amtool check-config 失败。
+
+  # 严重级告警：独立 Webhook（可对接值班系统/电话告警网关）
+  - name: 'webhook-critical'
+    webhook_configs:
+      - url: 'http://webhook-receiver:5001/alert/critical'
+        send_resolved: true
+
+  # 主机告警 Webhook
+  - name: 'webhook-host'
+    webhook_configs:
+      - url: 'http://webhook-receiver:5001/alert/host'
+        send_resolved: true
+
+  # 容器告警 Webhook
+  - name: 'webhook-container'
+    webhook_configs:
+      - url: 'http://webhook-receiver:5001/alert/container'
+        send_resolved: true
+
+  # 邮件接收器（示例：配置真实 SMTP 后生效）
+  - name: 'email-ops'
+    email_configs:
+      - to: 'ops@example.com'
+        send_resolved: true
+        headers:
+          subject: '{{ template "alert.title" . }}'
+        html: '{{ template "alert.content" . }}'
+        text: '{{ template "alert.email.text" . }}'
+
+# ---------------------------------------------------------------------
+# 4. 抑制规则：避免告警风暴
+#    原则：父告警（severity=critical）在时，抑制子告警（同实例的 warning）
+#    例如：主机宕机（HostDown=critical）时，该主机的 CPU/内存/磁盘告警全部
+#    抑制 —— 机器都挂了，报"内存高"没有意义，只留一条最顶层的。
+# ---------------------------------------------------------------------
+inhibit_rules:
+  # 主机宕机抑制主机一切 warning
+  - source_matchers:
+      - alertname = "HostDown"
+      - severity = "critical"
+    target_matchers:
+      - severity = "warning"
+    equal: ['instance']              # 仅当 instance 相同才抑制
+
+  # 磁盘 critical（剩余<5%）抑制同挂载点的 warning（剩余<10%）
+  - source_matchers:
+      - alertname = "HostDiskSpaceCritical"
+      - severity = "critical"
+    target_matchers:
+      - alertname = "HostDiskSpaceLow"
+      - severity = "warning"
+    equal: ['instance', 'mountpoint']
+
+# ---------------------------------------------------------------------
+# 5. 模板：告警标题/正文统一由模板渲染（见 templates/alertmanager.tmpl）
+# ---------------------------------------------------------------------
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'

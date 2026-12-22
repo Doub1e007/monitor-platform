@@ -1,0 +1,39 @@
+{{/* =====================================================================
+   Alertmanager 通知模板 templates/alertmanager.tmpl
+   用途：统一渲染告警通知的标题与正文，供 Webhook / 邮件接收器使用。
+   说明：
+     - .Status 取值：firing（触发中）/ resolved（已恢复）
+     - .GroupLabels / .CommonLabels：当前分组的公共标签
+     - .Alerts：本组包含的告警列表（可能多条，来自 group_by 合并）
+    引用：alertmanager.yml 中 email_configs 的 headers.subject / html / text
+      分别引用 alert.title / alert.content / alert.email.text。
+      （Alertmanager 0.27 的 email_config 没有 title 字段，webhook_config
+        也没有 message 字段；webhook 使用内置 JSON payload。）
+===================================================================== */}}
+
+{{/* 标题：告警/恢复 + 级别 + 环境 */}}
+{{ define "alert.title" }}
+[{{ if eq .Status "firing" }}告警{{ else }}恢复{{ end }}] {{ range .Alerts }}{{ .Labels.severity }}{{ end }} {{ .CommonLabels.alertname }} ({{ .CommonLabels.env }})
+{{ end }}
+
+{{/* 正文：逐条列出本组告警详情（邮件 HTML 正文）*/}}
+{{ define "alert.content" }}
+{{ range .Alerts }}
+- 告警名称：{{ .Labels.alertname }}
+  级别：{{ .Labels.severity }}
+  实例：{{ .Labels.instance }}
+  {{- if .Labels.container }} 容器：{{ .Labels.container }}{{ end }}
+  {{- if .Labels.mountpoint }} 挂载点：{{ .Labels.mountpoint }}{{ end }}
+  状态：{{ .Status }}（{{ if eq .Status "firing" }}触发中，开始于 {{ .StartsAt }}{{ else }}已于 {{ .EndsAt }} 恢复{{ end }}）
+  详情：{{ .Annotations.description }}
+{{ end }}
+{{ end }}
+
+{{/* 邮件纯文本正文（text 备选，供不支持 HTML 的客户端使用）*/}}
+{{ define "alert.email.text" }}
+{{- if eq .Status "firing" -}}
+【告警】{{ .CommonLabels.alertname }} | 级别={{ range .Alerts }}{{ .Labels.severity }}{{ end }} | 环境={{ .CommonLabels.env }} | 详情={{ range .Alerts }}{{ .Annotations.summary }}{{ end }}
+{{- else -}}
+【恢复】{{ .CommonLabels.alertname }} | 环境={{ .CommonLabels.env }} | 告警已于 {{ range .Alerts }}{{ .EndsAt }}{{ end }} 恢复
+{{- end -}}
+{{ end }}

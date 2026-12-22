@@ -1,0 +1,147 @@
+# =====================================================================
+# Prometheus 主配置 prometheus.yml
+# 项目：《基于 Docker 容器化的服务器监控与日志分析平台》
+# 功能：采集 Linux 服务器指标（Node Exporter）+ Docker 容器指标（cAdvisor）
+#       以及 Prometheus 自身运行状态（自监控）
+# 覆盖监控指标：CPU / 内存 / 磁盘空间 / 磁盘IO / 网络流量 / 系统负载
+#               容器CPU / 容器内存 / 容器运行状态
+# 说明：本文件按"企业运维人员实际使用方式"编写，所有配置项均含中文注释。
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 1. global —— 全局抓取配置（可被单个 job 覆盖）
+# ---------------------------------------------------------------------
+global:
+  # 全局抓取间隔：Prometheus 每隔多久向各 Target 拉取一次指标
+  # 15s 为监控平台常用节奏，生产环境如需更精细可调低（如 10s），
+  # 数据量增大时可调高（如 30s~60s）以降低存储与网络开销。
+  scrape_interval: 15s
+
+  # 告警规则评估间隔：Prometheus 每隔多久基于当前指标评估一次告警规则。
+  # 本阶段已启用告警规则（rules/ 目录），评估节奏一般与抓取节奏一致。
+  evaluation_interval: 15s
+
+  # 单次抓取超时时间：一次 HTTP 抓取允许的最长耗时。
+  # 必须小于 scrape_interval，否则容易造成抓取任务堆积。
+  scrape_timeout: 10s
+
+  # 外部标签：附加到所有时序上的全局标签，常用于多环境/多集群区分。
+  # 企业多套监控时用 external_labels 标识数据来源，避免数据混用冲突。
+  external_labels:
+    env: 'monitoring'      # 环境标识：本平台统一打上 env="monitoring"
+
+# ---------------------------------------------------------------------
+# 2. rule_files —— 告警规则文件列表（支持 glob 通配符）
+#    规则会按 evaluation_interval 周期性评估。本阶段包含：
+#      node_alerts.yml       宿主机（Linux 服务器）：CPU/内存/磁盘/IO/负载/宕机
+#      container_alerts.yml  容器：CPU/内存/运行状态/Down/反复重启
+# ---------------------------------------------------------------------
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# ---------------------------------------------------------------------
+# 3. scrape_configs —— 抓取配置（采集哪些目标、以什么方式采集）
+#    企业运维视角：按"采集对象/数据来源"拆分 job，一个 job 对应一类指标，
+#    便于在 Prometheus UI 的 Targets 页按 job 快速定位与排障。
+# ---------------------------------------------------------------------
+scrape_configs:
+
+  # =================================================================
+  # job 1：prometheus —— Prometheus 自身指标（健康自监控）
+  # 用途：观察 Prometheus 本身的抓取/存储/告警运行状态，属于监控平台的
+  #       基础保障（"监控的监控"），企业上线监控体系时必配。
+  # =================================================================
+  - job_name: 'prometheus'
+    # metrics_path 默认 /metrics，HTTP 端口 9090
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          env: 'monitoring'
+
+  # =================================================================
+  # job 2：node-exporter —— Linux 服务器（宿主机）指标采集
+  # 覆盖：CPU / 内存 / 磁盘空间 / 磁盘IO / 网络流量 / 系统负载 / 主机状态
+  # 企业用法：使用 file_sd_configs 从文件动态加载主机列表 —— 新增服务器
+  #           只需往 targets 文件加一行，无需改配置、无需重启 Prometheus
+  #           （Prometheus 每 refresh_interval 自动重读目标文件）。
+  # =================================================================
+  - job_name: 'node-exporter'
+    # 动态目标清单：/etc/prometheus/targets/node/hosts.yml
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/node/*.yml
+        refresh_interval: 5m     # 多久重新读取一次目标文件，默认 5m
+
+    # ---- 抓取参数（均继承 global，可按需覆盖）----
+    # scrape_interval: 30s       # 主机数量多时可单独放大抓取间隔
+    # scrape_timeout: 10s
+    # metrics_path: /metrics     # Node Exporter 默认路径
+
+    # ---- 数据清洗示例（按需启用）----
+    # metric_relabel_configs:    # 抓取后裁剪/标准化标签，降低存储成本。
+    #   - source_labels: [__name__]
+    #     regex: 'node_.*'       # 示例：只保留 node_ 开头的指标
+    #     action: keep
+    # 注意：如启用裁剪务必确认覆盖所需全部指标（CPU/内存/磁盘/IO/网络/负载），
+    #       本配置默认采集全部指标，不设裁剪。
+
+    # ---- 静态目标写法（小型环境回退方案，二选一）----
+    # 说明：file_sd_configs 与 static_configs 同时存在时会合并采集同一目标，
+    #       造成重复时序。实际使用请二选一：多机用 file_sd，单机用 static。
+    # static_configs:
+    #   - targets: ['node-exporter:9100']
+    #     labels:
+    #       env: 'monitoring'
+    #       role: 'docker-host'   # 业务角色标签，便于按角色聚合
+
+  # =================================================================
+  # job 3：cadvisor —— Docker 容器运行时指标采集
+  # 覆盖：容器CPU / 容器内存 / 容器网络IO / 容器运行状态
+  # 企业用法：cAdvisor 以容器方式部署在每台 Docker 主机上，采集该主机
+  #           所有容器的运行时指标。多主机场景用 file_sd 动态加载；
+  #           本机目标已在 /etc/prometheus/targets/cadvisor/hosts.yml 中。
+  # =================================================================
+  - job_name: 'cadvisor'
+    # 动态目标清单：/etc/prometheus/targets/cadvisor/hosts.yml
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/cadvisor/*.yml
+        refresh_interval: 5m
+
+    # ---- 数据清洗：容器指标标签标准化 ----
+    # cAdvisor 原始指标里容器名在 name 标签上，且混有 cAdvisor 自身、
+    # pause 等内部容器。企业运维更习惯用 compose 服务名聚合，这里把
+    # container_label_com_docker_compose_service 复制为统一的 container 标签，
+    # 供告警规则与 Grafana 看板统一口径。
+    metric_relabel_configs:
+      - source_labels: [container_label_com_docker_compose_service]
+        regex: '(.+)'
+        target_label: container
+        replacement: '$1'
+        action: replace
+
+# ---------------------------------------------------------------------
+# 4. alerting —— 告警对接 Alertmanager
+#    Prometheus 评估规则产生告警后，通过此配置推送给 Alertmanager（:9093）
+#    Alertmanager 负责去重 / 分组 / 抑制 / 静默，并分发到各通知渠道。
+# ---------------------------------------------------------------------
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - 'alertmanager:9093'        # Docker 网络内服务名（compose 服务名）
+      timeout: 10s                      # 推送超时
+
+# ---------------------------------------------------------------------
+# 5. 其他常用企业级配置项说明（按需启用）
+# ---------------------------------------------------------------------
+# scrape_configs 中常用字段：
+#   basic_auth:                    # 对 Target 做 HTTP Basic 认证（Target 侧启用时）
+#     username: xxx
+#     password: xxx
+#   bearer_token_file: /etc/prometheus/token   # Token 认证（云厂商导出器常见）
+#   tls_config:                    # HTTPS 抓取（证书校验 / 跳过校验）
+#     insecure_skip_verify: true
+#   relabel_configs:               # 抓取前修改标签（服务发现结果裁剪）
+#   metric_relabel_configs:        # 抓取后修改/裁剪指标（降低存储成本）
+#   honor_labels: true             # 目标自带标签优先于服务发现标签（慎用）

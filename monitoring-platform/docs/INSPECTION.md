@@ -1,0 +1,68 @@
+# Python 自动化巡检与每日运维报告
+
+巡检脚本从 Prometheus、Loki、Alertmanager、主机清单和配置备份读取数据，生成一份 HTML 报告及同内容 JSON 快照。报告分成当前状态和前一自然日统计：跨日执行时，统计窗口固定为昨天 00:00:00 到今天 00:00:00，不受执行时刻影响。
+
+## 手动执行
+
+在 `monitoring-platform` 目录执行：
+
+```bash
+bash deploy/monitor.sh inspect
+```
+
+默认结果写入 `reports/daily-YYYY-MM-DD.html` 和 `.json`，该目录已加入忽略列表。可以单独指定输出目录：
+
+```bash
+python3 -B inspection/main.py --output /var/lib/monitoring/reports
+```
+
+报告检查：
+
+- **异常**：已有数据明确表示存在问题；
+- **未知**：接口不可达、目标缺失或没有有效样本，不能当作正常；
+- **统计**：昨日或当前的数量统计，不代表告警；
+- CPU 为最近 5 分钟平均，磁盘按挂载点取最高值；
+- 容器服务按 `inventory.json` 的预期服务名判断，副本数不参与健康结论；
+- 日志查询依赖 Loki 标签和 Nginx JSON 日志格式；
+- 配置备份检查最近 26 小时内的压缩包，并验证编排文件和主机清单存在。
+
+## 通知
+
+通知网关只接收一个 JSON 字段 `text`，成功返回 HTTP 2xx。不要把通知 URL 写入仓库：
+
+```bash
+export INSPECTION_WEBHOOK_URL=https://notify.example.com/ops
+bash deploy/monitor.sh inspect --notify
+```
+
+报告先落盘，再发送通知。通知失败不会删除已生成的报告，但命令返回非零，方便 Cron 或 systemd 发现失败。建议通知摘要只放异常前 8 项和昨日统计，完整内容从 HTML 报告查看。
+
+## 定时运行
+
+示例配置见 `inspection/daily.cron`，建议由独立的运维用户执行：
+
+```cron
+0 9 * * * cd /opt/monitoring-platform && . /etc/monitoring/inspection.env && bash deploy/monitor.sh inspect --notify >> logs/inspection-cron.log 2>&1
+```
+
+将路径替换为实际安装目录，先手动运行一次创建日志目录，再将任务加入运行用户的 `crontab -e`。按服务器本地时区执行。环境文件使用 `export` 导出 `INSPECTION_WEBHOOK_URL`，按需覆盖 `PROMETHEUS_URL`、`LOKI_URL`、`ALERTMANAGER_URL`（默认本机 9090、3100、9093）及 `BACKUP_DIR`。限制文件读取权限。未配置通知时直接使用 `daily.cron` 中的本地归档命令。Shell 入口使用锁，同日重跑覆盖当天报告；重复使用 `--notify` 会再次推送。
+
+昨日告警按曾处于 firing 的标签组合计数，不是故障次数或恢复数；容器启动时间变化不包括所有重建。日志统计只覆盖已接入的日志流，不代表每台远端主机。备份检查不验证异地同步或恢复能力。需要 Python 3.8+，无第三方依赖。
+
+## 退出码
+
+| 退出码 | 含义 |
+|---:|---|
+| `0` | 检查完成，未发现未知数据；默认模式允许已知异常，便于日报发送 |
+| `1` | `--strict` 模式发现异常，或保留给严格流水线使用 |
+| `2` | 存在未知数据、接口不可用、配置缺失或通知失败 |
+
+每日发送建议使用默认模式，避免服务器短时不可达导致日报根本不发送；生产发布或值班检查可使用 `--strict`。
+
+## 本地测试
+
+```bash
+python3 -B -m unittest discover -s inspection -b
+```
+
+测试使用模拟数据，不会调用生产接口。真实部署验收应验证：Prometheus、Loki、Alertmanager 关闭时报告为未知；恢复后报告重新能获取数据；两台服务器存在同名服务时可以按主机分别显示；通知网关失败时报告仍保留。

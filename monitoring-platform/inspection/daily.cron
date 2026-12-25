@@ -1,0 +1,1 @@
+0 9 * * * cd /opt/monitoring-platform && bash deploy/monitor.sh inspect

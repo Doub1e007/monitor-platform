@@ -1,6 +1,7 @@
 # 监控平台部署（第三~七阶段）
 
 > 多机部署或升级请先阅读 [主机接入与平台自监控](docs/FLEET.md)，新增「监控平台健康与主机接入」看板。
+> 每日巡检与报告用法见 [INSPECTION.md](docs/INSPECTION.md)。
 
 《基于 Docker 容器化的服务器监控与日志分析平台》——
 
@@ -9,6 +10,7 @@
 - 第五阶段：**Grafana** 生产看板（Linux 服务器监控 + Docker 容器监控 + 监控总览三张 Dashboard，总览含 Loki 日志面板）；
 - 第六阶段：**Loki + Promtail** 日志分析能力（Docker 容器日志采集 + Nginx 访问日志采集 + 错误日志查询）；
 - 第七阶段：**Alertmanager** 告警通知能力（CPU/内存/磁盘/容器停止 4 类告警 + 路由/抑制/通知分发）。
+- 第八阶段：**Python 自动化巡检与每日运维报告**（主机、容器、平台组件、告警、日志与备份检查）。
 
 > 📖 指标监控详细配置见 **[docs/PROMETHEUS.md](docs/PROMETHEUS.md)**；
 > 📊 Grafana 看板设计见 **[docs/GRAFANA_DASHBOARDS.md](docs/GRAFANA_DASHBOARDS.md)**；

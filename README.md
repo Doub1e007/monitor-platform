@@ -26,6 +26,8 @@
 
 ## 项目简介
 
+**自动化巡检**：在 `monitoring-platform` 下执行 `bash deploy/monitor.sh inspect`，生成 [每日运维报告](monitoring-platform/docs/INSPECTION.md)。
+
 **多机接入与平台自监控**：[部署采集端、维护清单、配置独立心跳和验收](monitoring-platform/docs/FLEET.md)。
 
 一套面向**中小企业场景**的、基于 **Docker 容器化**的一体化**可观测平台**：统一采集 Linux 服务器指标与 Docker 容器指标，集中存储时序数据与日志，提供可视化看板与企业级告警通知。

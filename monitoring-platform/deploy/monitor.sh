@@ -37,6 +37,7 @@ usage() {
 子命令:
   check                环境检查
   inventory [--check]  同步或检查主机清单
+  inspect [--notify] [--strict]  生成每日运维报告，可选推送摘要
   deploy               自动部署（检查→拉镜像→启动→健康检查）
   start [服务名...]    启动服务（默认核心服务；--all 全部）
   stop [服务名...]     停止服务（默认核心服务；--all 全部）
@@ -68,6 +69,10 @@ CMD="${1:-}"
 shift || true
 
 case "$CMD" in
+  inspect)
+    acquire_lock "inspection"
+    python3 -B "$PROJECT_ROOT/inspection/main.py" "$@"
+    ;;
   inventory)
     python3 "$SCRIPT_DIR/inventory.py" "$@"
     ;;

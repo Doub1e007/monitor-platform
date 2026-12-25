@@ -2,6 +2,8 @@
 monitoring-platform/.env
 monitoring-platform/logs/
 monitoring-platform/backups/
+monitoring-platform/reports/
+__pycache__/
 *.tar.gz
 
 # 编辑器 / 操作系统

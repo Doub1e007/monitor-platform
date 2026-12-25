@@ -1,0 +1,15 @@
+[
+  {
+    "targets": [
+      "node-exporter:9100"
+    ],
+    "labels": {
+      "hostname": "monitor-01",
+      "env": "monitoring",
+      "project": "monitoring",
+      "team": "operations",
+      "region": "default",
+      "role": "docker-host"
+    }
+  }
+]

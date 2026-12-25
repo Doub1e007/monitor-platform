@@ -66,11 +66,16 @@ scrape_configs:
   #           （Prometheus 每 refresh_interval 自动重读目标文件）。
   # =================================================================
   - job_name: 'node-exporter'
-    # 动态目标清单：/etc/prometheus/targets/node/hosts.yml
+    # 主机清单生成 managed.json；旧 *.yml 保留兼容。
     file_sd_configs:
       - files:
           - /etc/prometheus/targets/node/*.yml
-        refresh_interval: 5m     # 多久重新读取一次目标文件，默认 5m
+          - /etc/prometheus/targets/node/managed.json
+        refresh_interval: 30s
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'inventory_.*'
+        action: drop
 
     # ---- 抓取参数（均继承 global，可按需覆盖）----
     # scrape_interval: 30s       # 主机数量多时可单独放大抓取间隔
@@ -102,11 +107,12 @@ scrape_configs:
   #           本机目标已在 /etc/prometheus/targets/cadvisor/hosts.yml 中。
   # =================================================================
   - job_name: 'cadvisor'
-    # 动态目标清单：/etc/prometheus/targets/cadvisor/hosts.yml
+    # 与 node-exporter 共享 hostname 等资产标签。
     file_sd_configs:
       - files:
           - /etc/prometheus/targets/cadvisor/*.yml
-        refresh_interval: 5m
+          - /etc/prometheus/targets/cadvisor/managed.json
+        refresh_interval: 30s
 
     # ---- 数据清洗：容器指标标签标准化 ----
     # cAdvisor 原始指标里容器名在 name 标签上，且混有 cAdvisor 自身、
@@ -119,6 +125,19 @@ scrape_configs:
         target_label: container
         replacement: '$1'
         action: replace
+      - source_labels: [container, name]
+        regex: ';/?(.+)'
+        target_label: container
+
+  - job_name: inventory
+    static_configs:
+      - targets: ['node-exporter:9100']
+    params:
+      collect[]: [textfile]
+
+  - job_name: platform
+    static_configs:
+      - targets: ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'promtail:9080', 'webhook-receiver:5001']
 
 # ---------------------------------------------------------------------
 # 4. alerting —— 告警对接 Alertmanager

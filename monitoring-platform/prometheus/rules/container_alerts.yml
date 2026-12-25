@@ -19,7 +19,7 @@ groups:
       # container_cpu_usage_seconds_total 是累计 CPU 时间（秒），rate 之后单位
       # 是「核」（该容器平均占用几个核），故阈值直接写核数 0.8，不再除以限额核数。
       - alert: ContainerHighCpuUsage
-        expr: sum by (container, instance) (rate(container_cpu_usage_seconds_total{name!=""}[5m])) > 0.8
+        expr: sum by (container, instance, hostname, env, project, team, region, role) (rate(container_cpu_usage_seconds_total{name!=""}[5m])) > 0.8
         for: 10m
         labels:
           severity: warning
@@ -33,7 +33,7 @@ groups:
       # 此时比率接近 0% 而失真，故看板同时提供"绝对使用量"作为第二视角；
       # 本平台已给示例业务容器 nginx 配置 mem_limit，使该比率有真实意义。
       - alert: ContainerHighMemoryUsage
-        expr: (sum by (container, instance) (container_memory_usage_bytes{name!=""}) / sum by (container, instance) (container_spec_memory_limit_bytes{name!=""} > 0)) * 100 > 90
+        expr: (sum by (container, instance, hostname, env, project, team, region, role) (container_memory_usage_bytes{name!=""}) / sum by (container, instance, hostname, env, project, team, region, role) (container_spec_memory_limit_bytes{name!=""} > 0)) * 100 > 90
         for: 10m
         labels:
           severity: warning
@@ -41,94 +41,31 @@ groups:
           summary: '容器 {{ $labels.container }} 内存使用率过高'
           description: '容器 {{ $labels.container }}（{{ $labels.instance }}）内存使用率持续 10 分钟超过 90%，当前 {{ printf "%.1f" $value }}%。'
 
-      # ---- 3. 容器停止运行 ----
-      # 【修复】旧写法 (time() - container_last_seen{name!=""}) > 60 的问题：
-      #   容器停止后 cAdvisor 不再上报其指标，Prometheus 约 5 分钟 staleness
-      #   后删除该序列，表达式结果为空 → 告警自动 resolved（"闪一下就没"，
-      #   服务依然处于停止状态却不再告警，属于漏报）。
-      # 新写法：absent_over_time(container_last_seen{container="<服务名>"}[2m])
-      #   —— 只要该容器在最近 2 分钟内完全没有指标，就持续告警；即使序列被
-      #   Prometheus 清理，absent_over_time 依然为 1，告警不会消失，直到容器
-      #   恢复后指标重新出现才自动 resolved。
-      # 兜底：and on() (count(container_last_seen{container!=""}) > 0)
-      #   —— 仅当 cAdvisor 能看到至少一个具名容器时才评估（cAdvisor 自身故障
-      #   导致全部容器指标缺失时由 CadvisorDown 告警负责，避免连带误报）。
-      # 容器清单需与 docker-compose.yml 中的服务名保持一致，新增服务请同步添加。
       - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="prometheus"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
+        expr: |
+          (max without(job, instance) (inventory_service_expected{job="inventory"})
+            unless on(hostname, container) container_last_seen{job="cadvisor",container!=""})
+          and on(hostname) (up{job="cadvisor"} == 1)
+          and on(hostname) container_last_seen{job="cadvisor",container!=""}
+        for: 2m
         labels:
           severity: critical
-          container: prometheus
         annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
+          summary: '{{ $labels.hostname }} 缺少服务 {{ $labels.container }}'
+          description: '连续 2 分钟未发现预期服务，请检查容器状态和 Compose 标签。'
 
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="alertmanager"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
+      - alert: CadvisorMetricsMissing
+        expr: |
+          (max without(job, instance, container) (inventory_service_expected{job="inventory"})
+            and on(hostname) (up{job="cadvisor"} == 1))
+          unless on(hostname) container_last_seen{job="cadvisor",container!=""}
+        for: 2m
         labels:
           severity: critical
-          container: alertmanager
         annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
+          summary: '{{ $labels.hostname }} 无具名容器指标'
+          description: '检查 Docker 元数据采集、Compose 标签及容器运行状态。'
 
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="grafana"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels:
-          severity: critical
-          container: grafana
-        annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="node-exporter"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels:
-          severity: critical
-          container: node-exporter
-        annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="cadvisor"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels:
-          severity: critical
-          container: cadvisor
-        annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="loki"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels:
-          severity: critical
-          container: loki
-        annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="promtail"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels:
-          severity: critical
-          container: promtail
-        annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-      - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="nginx"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels:
-          severity: critical
-          container: nginx
-        annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
-          description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-      # ---- 3.1 容器监控采集组件不可用 ----
-      # 与上方兜底条件配合：cAdvisor 自身不可用时由本规则告警（容器指标全部缺失
-      # 时不再连带触发所有 ContainerDown，避免告警风暴）。
       - alert: CadvisorDown
         expr: up{job="cadvisor"} == 0
         for: 1m

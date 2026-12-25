@@ -1,0 +1,11 @@
+inventory_target_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",target_job="node-exporter",address="node-exporter:9100"} 1
+inventory_target_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",target_job="cadvisor",address="cadvisor:8080"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="prometheus"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="alertmanager"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="grafana"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="node-exporter"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="cadvisor"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="loki"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="promtail"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="nginx"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="webhook-receiver"} 1

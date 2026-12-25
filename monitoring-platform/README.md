@@ -1,5 +1,7 @@
 # 监控平台部署（第三~七阶段）
 
+> 多机部署或升级请先阅读 [主机接入与平台自监控](docs/FLEET.md)，新增「监控平台健康与主机接入」看板。
+
 《基于 Docker 容器化的服务器监控与日志分析平台》——
 
 - 第三阶段：Docker Compose 搭建监控平台基础环境；
@@ -184,7 +186,7 @@ curl -s 'http://localhost:9090/api/v1/rules' | jq '.data.groups[].name'
 - ✅ **Alertmanager 告警通知**：路由 / 分组 / 抑制 / 静默 / 模板（docs/ALERTMANAGER.md）
 - ✅ **告警规则对齐需求**：CPU>90% 持续 5 分钟、内存>85%、磁盘剩余<10%、容器停止运行
 - ✅ **Prometheus 对接 Alertmanager**：alerting 段 + 服务编排 + 数据卷持久化
-- ✅ **容器停止告警修复**：`absent_over_time` 持续告警（序列过期不再漏报），新增 `CadvisorDown` 兜底
+- ✅ **容器停止告警**：按主机比对预期服务，区分采集失败和具名指标全部缺失。
 - ✅ **告警通知闭环**：内置 `webhook-receiver` 接收 Alertmanager 通知并写入 Loki 可检索
 - ✅ **Grafana 顶部 Gauge 仪表盘**：CPU/内存/磁盘使用率改为 Gauge，阈值色带直观可读
 

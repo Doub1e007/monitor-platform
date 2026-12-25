@@ -1,94 +1,98 @@
 rule_files:
-  - /etc/prometheus/rules/container_alerts.yml
+  - ../container_alerts.yml
+  - ../platform_alerts.yml
 evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
-      - series: 'container_last_seen{container="prometheus",instance="cadvisor:8080",name="/docker/prometheus"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="alertmanager",instance="cadvisor:8080",name="/docker/alertmanager"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="grafana",instance="cadvisor:8080",name="/docker/grafana"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="node-exporter",instance="cadvisor:8080",name="/docker/node-exporter"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="cadvisor",instance="cadvisor:8080",name="/docker/cadvisor"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="loki",instance="cadvisor:8080",name="/docker/loki"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="promtail",instance="cadvisor:8080",name="/docker/promtail"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="nginx",instance="cadvisor:8080",name="/docker/nginx"}'
-        values: '0+1x12'
+      - series: 'inventory_service_expected{job="inventory",instance="central",hostname="a",container="nginx",team="ops"}'
+        values: '1+0x12'
+      - series: 'inventory_service_expected{job="inventory",instance="central",hostname="b",container="nginx"}'
+        values: '1+0x12'
+      - series: 'up{job="cadvisor",hostname="a"}'
+        values: '1+0x12'
+      - series: 'up{job="cadvisor",hostname="b"}'
+        values: '1+0x12'
+      - series: 'container_last_seen{job="cadvisor",hostname="a",container="cadvisor"}'
+        values: '1+1x12'
+      - series: 'container_last_seen{job="cadvisor",hostname="a",container="nginx"}'
+        values: '1 2 stale _ _ _ _ _ _ _ 11 12 13'
+      - series: 'container_last_seen{job="cadvisor",hostname="b",container="nginx"}'
+        values: '1+1x12'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 3m
         alertname: ContainerDown
         exp_alerts: []
-
-  - interval: 1m
-    input_series:
-      - series: 'container_last_seen{container="prometheus",instance="cadvisor:8080",name="/docker/prometheus"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="alertmanager",instance="cadvisor:8080",name="/docker/alertmanager"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="grafana",instance="cadvisor:8080",name="/docker/grafana"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="node-exporter",instance="cadvisor:8080",name="/docker/node-exporter"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="cadvisor",instance="cadvisor:8080",name="/docker/cadvisor"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="loki",instance="cadvisor:8080",name="/docker/loki"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="promtail",instance="cadvisor:8080",name="/docker/promtail"}'
-        values: '0+1x12'
-      - series: 'container_last_seen{container="nginx",instance="cadvisor:8080",name="/docker/nginx"}'
-        values: '0+1x3'
-    alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 9m
         alertname: ContainerDown
         exp_alerts:
-          - exp_labels:
-              severity: critical
-              container: nginx
+          - exp_labels: {severity: critical, hostname: a, container: nginx, team: ops}
             exp_annotations:
-              summary: '容器 nginx 已停止运行'
-              description: '容器 nginx 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
-  - interval: 1m
-    input_series:
-      - series: 'container_last_seen{container="prometheus",instance="cadvisor:8080",name="/docker/prometheus"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="alertmanager",instance="cadvisor:8080",name="/docker/alertmanager"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="grafana",instance="cadvisor:8080",name="/docker/grafana"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="node-exporter",instance="cadvisor:8080",name="/docker/node-exporter"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="cadvisor",instance="cadvisor:8080",name="/docker/cadvisor"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="loki",instance="cadvisor:8080",name="/docker/loki"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="promtail",instance="cadvisor:8080",name="/docker/promtail"}'
-        values: '0+1x3'
-      - series: 'container_last_seen{container="nginx",instance="cadvisor:8080",name="/docker/nginx"}'
-        values: '0+1x3'
-    alert_rule_test:
-      - eval_time: 10m
+              summary: 'a 缺少服务 nginx'
+              description: '连续 2 分钟未发现预期服务，请检查容器状态和 Compose 标签。'
+      - eval_time: 11m
         alertname: ContainerDown
         exp_alerts: []
 
   - interval: 1m
     input_series:
-      - series: 'up{job="cadvisor",instance="cadvisor:8080"}'
-        values: '1 0 0 0 0 0'
+      - series: 'inventory_service_expected{job="inventory",hostname="a",container="nginx"}'
+        values: '1+0x10'
+      - series: 'up{job="cadvisor",hostname="a",instance="a:8080"}'
+        values: '0+0x4 1+0x5'
+      - series: 'container_last_seen{job="cadvisor",hostname="b",container="nginx"}'
+        values: '1+1x10'
     alert_rule_test:
-      - eval_time: 5m
+      - eval_time: 4m
+        alertname: ContainerDown
+        exp_alerts: []
+      - eval_time: 4m
         alertname: CadvisorDown
         exp_alerts:
-          - exp_labels:
-              severity: critical
-              job: cadvisor
-              instance: cadvisor:8080
+          - exp_labels: {severity: critical, hostname: a, job: cadvisor, instance: 'a:8080'}
             exp_annotations:
               summary: '容器监控采集组件 cAdvisor 不可用'
-              description: 'Prometheus 已连续 1 分钟无法抓取 cAdvisor（cadvisor:8080），容器 CPU/内存/状态指标将缺失，请检查 cadvisor 容器。'
+              description: 'Prometheus 已连续 1 分钟无法抓取 cAdvisor（a:8080），容器 CPU/内存/状态指标将缺失，请检查 cadvisor 容器。'
+      - eval_time: 9m
+        alertname: ContainerDown
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: CadvisorMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, hostname: a}
+            exp_annotations:
+              summary: 'a 无具名容器指标'
+              description: '检查 Docker 元数据采集、Compose 标签及容器运行状态。'
+
+  - interval: 1m
+    input_series:
+      - series: 'inventory_target_expected{job="inventory",hostname="a",target_job="cadvisor",address="a:8080"}'
+        values: '1+0x10'
+      - series: 'up{job="cadvisor",instance="a:8080",hostname="a"}'
+        values: '0 0 0 0 stale'
+      - series: 'up{job="platform",instance="loki:3100"}'
+        values: '0 0 0 1+0x7'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: InventoryTargetMissing
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: InventoryTargetMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, hostname: a, target_job: cadvisor, address: 'a:8080'}
+            exp_annotations:
+              summary: 'a 的 cadvisor 目标 a:8080 未被发现'
+      - eval_time: 2m
+        alertname: PlatformComponentDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: platform, instance: 'loki:3100'}
+            exp_annotations:
+              summary: '平台组件 loki:3100 指标不可达'
+      - eval_time: 4m
+        alertname: PlatformComponentDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels: {severity: none}
+            exp_annotations: {summary: 监控链路心跳}

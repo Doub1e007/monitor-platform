@@ -76,26 +76,7 @@ scrape_configs:
 
 > 说明：上表只展示到 `scrape_configs`；`prometheus.yml` 末尾还有 `alerting` 段用于对接 Alertmanager（:9093），逐项说明与测试方式见 [ALERTMANAGER.md](ALERTMANAGER.md)。
 
-### 2.2 `prometheus/targets/node/hosts.yml`（服务器动态清单）
-
-```yaml
-- targets:
-    - 'node-exporter:9100'
-  labels:
-    env: 'monitoring'
-    role: 'docker-host'
-    region: 'default'
-```
-
-### 2.3 `prometheus/targets/cadvisor/hosts.yml`（Docker 主机动态清单）
-
-```yaml
-- targets:
-    - 'cadvisor:8080'
-  labels:
-    env: 'monitoring'
-```
-
+### 2.2 主机与容器清单：见 [统一接入](FLEET.md)，旧 hosts.yml 仅供兼容。
 ### 2.4 `prometheus/rules/node_alerts.yml`（服务器告警规则）
 
 ```yaml
@@ -199,12 +180,16 @@ groups:
         annotations:
           summary: '容器 {{ $labels.container }} 内存使用率过高'
 
-      # 容器停止运行（每个受监控容器一条；用 absent_over_time 避免序列过期后漏报）
       - alert: ContainerDown
-        expr: absent_over_time(container_last_seen{container="nginx"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
-        labels: { severity: critical, container: nginx }
+        expr: |
+          (max without(job, instance) (inventory_service_expected{job="inventory"})
+            unless on(hostname, container) container_last_seen{job="cadvisor",container!=""})
+          and on(hostname) (up{job="cadvisor"} == 1)
+          and on(hostname) container_last_seen{job="cadvisor",container!=""}
+        for: 2m
+        labels: { severity: critical }
         annotations:
-          summary: '容器 {{ $labels.container }} 已停止运行'
+          summary: '{{ $labels.hostname }} 缺少服务 {{ $labels.container }}'
 
       # 容器监控采集组件不可用（与 ContainerDown 兜底条件配套）
       - alert: CadvisorDown
@@ -402,8 +387,8 @@ rate(container_network_transmit_bytes_total{name!=""}[5m])
 # 最近可见时间（秒级时间戳），与当前时间差 > 60 表示容器停止
 container_last_seen
 time() - container_last_seen{name!=""}
-# 容器停止持续告警写法：最近 2 分钟完全无指标（序列过期后依然为 1）
-absent_over_time(container_last_seen{container="nginx"}[2m])
+# 按主机查询缺失的预期服务，采集器状态另查 up
+inventory_service_expected{job="inventory"} unless on(hostname,container) container_last_seen{job="cadvisor"}
 # 容器启动时间（用于判断重启）
 container_start_time_seconds{name!=""}
 # 15 分钟内容器启动次数（>2 次为反复重启）

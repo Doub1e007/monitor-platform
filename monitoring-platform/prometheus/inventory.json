@@ -1,0 +1,8 @@
+[
+  {
+    "hostname": "monitor-01", "env": "monitoring", "project": "monitoring",
+    "team": "operations", "region": "default", "role": "docker-host",
+    "node": "node-exporter:9100", "cadvisor": "cadvisor:8080",
+    "services": ["prometheus", "alertmanager", "grafana", "node-exporter", "cadvisor", "loki", "promtail", "nginx", "webhook-receiver"]
+  }
+]

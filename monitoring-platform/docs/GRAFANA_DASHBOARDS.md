@@ -193,10 +193,7 @@ docker compose up -d --force-recreate grafana   # 让 provisioning 生效
 > cAdvisor 的 CPU 指标是累计 CPU 时间（秒），`rate(...[5m])` 后单位是"核"——即容器平均占用多少个核，再 ×100 就是占 1 核的百分比。内存则与 `container_spec_memory_limit_bytes`（容器限额）比较得到使用率；**没设 limit 的容器该值等于宿主机内存**，所以看板同时给出"绝对使用量"作为第二视角。
 
 **Q4：如何判断容器挂没挂？**
-> cAdvisor 无法直接上报容器 state，业界通用做法是用 `container_last_seen`（最近可见时间戳）反推：`time() - container_last_seen > 60` 说明 Prometheus 已 60s 收不到该容器指标，即认为异常停止。注意该写法在容器停止约 5 分钟后会因时序 staleness 删除而"消失"，因此 `ContainerDown` 告警改用 `absent_over_time(container_last_seen{container="<服务名>"}[2m])`（序列消失后仍持续告警）；配合 `changes(container_start_time_seconds[15m]) > 2` 识别 CrashLoopBackOff。
-
-**Q5：一套看板如何复用/扩展？**
-> 通过模板变量 `$instance` / `$container` 做下钻；新增服务器只需在 `targets/node/hosts.yml` 加一行（file_sd_configs 动态发现），看板自动出现该主机；新增容器自动出现在容器看板。这就是"采集分散、存储集中、配置即代码"的可扩展性。
+> 容器消失后，按 hostname 和 container 比对预期清单。通过 Docker 看板的主机和容器变量下钻，接入方式见 [统一接入](FLEET.md)。
 
 ### 4.4 设计亮点
 

@@ -458,8 +458,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (container) (rate(container_cpu_usage_seconds_total{name!=\"\"}[5m])) * 100",
-          "legendFormat": "{{container}}",
+          "expr": "sum by (container, instance) (rate(container_cpu_usage_seconds_total{name!=\"\"}[5m])) * 100",
+          "legendFormat": "{{container}} ({{instance}})",
           "refId": "A"
         }
       ],
@@ -545,8 +545,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (container) (container_memory_usage_bytes{name!=\"\"})",
-          "legendFormat": "{{container}}",
+          "expr": "sum by (container, instance) (container_memory_usage_bytes{name!=\"\"})",
+          "legendFormat": "{{container}} ({{instance}})",
           "refId": "A"
         }
       ],

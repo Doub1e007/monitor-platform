@@ -52,6 +52,8 @@ fi
 # 2. 部署前置准备
 # ---------------------------------------------------------------------
 log_step "[2/6] 部署前置准备"
+require_cmd python3 "同步主机清单需要 Python 3.8+"
+python3 "$SCRIPT_DIR/inventory.py"
 
 # 关键命令检查
 require_cmd docker "未安装 Docker"

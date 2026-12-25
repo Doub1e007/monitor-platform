@@ -1,0 +1,15 @@
+[
+  {
+    "targets": [
+      "cadvisor:8080"
+    ],
+    "labels": {
+      "hostname": "monitor-01",
+      "env": "monitoring",
+      "project": "monitoring",
+      "team": "operations",
+      "region": "default",
+      "role": "docker-host"
+    }
+  }
+]

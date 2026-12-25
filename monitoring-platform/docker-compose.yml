@@ -138,8 +138,10 @@ services:
       - "9100:9100"                  # 对外暴露 /metrics（供 Prometheus 拉取）
     command:
       - '--path.rootfs=/host'        # 采集宿主机 /proc /sys 等
+      - '--collector.textfile.directory=/etc/node-exporter/textfile'
     pid: host                        # 共享宿主机 PID 命名空间，看到全部进程
     volumes:
+      - ./prometheus/textfile:/etc/node-exporter/textfile:ro
       - /:/host:ro                    # 只读挂载宿主机根文件系统（不用 rslave：宿主机 / 非 shared/slave mount 时会导致容器无法启动）
     # Node Exporter 指标默认只暴露给监控网络；9100 端口暴露可按需收紧
 

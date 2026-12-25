@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 5001
+last_heartbeat = 0
 
 
 def _now() -> str:
@@ -38,6 +39,17 @@ class WebhookHandler(BaseHTTPRequestHandler):
         receiver = payload.get("receiver", "-")
         status = payload.get("status", "unknown")
         alerts = payload.get("alerts", [])
+        if self.path == "/heartbeat":
+            global last_heartbeat
+            if receiver != "heartbeat" or not any(
+                alert.get("labels", {}).get("alertname") == "Watchdog" and alert.get("status") == "firing"
+                for alert in alerts
+            ):
+                self._reply(400)
+                return
+            last_heartbeat = time.time()
+            self._reply(200)
+            return
         if alerts:
             for alert in alerts:
                 labels = alert.get("labels", {})
@@ -49,6 +61,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
                     "status": alert.get("status", status),
                     "alertname": labels.get("alertname"),
                     "severity": labels.get("severity"),
+                    "hostname": labels.get("hostname"),
+                    "team": labels.get("team"),
+                    "env": labels.get("env"),
                     "container": labels.get("container") or labels.get("instance"),
                     "summary": annotations.get("summary", ""),
                     "description": annotations.get("description", ""),
@@ -59,11 +74,22 @@ class WebhookHandler(BaseHTTPRequestHandler):
         self._reply(200)
 
     def do_GET(self):  # noqa: N802
+        if self.path == "/metrics":
+            body = f"webhook_last_heartbeat_timestamp_seconds {last_heartbeat}\n".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/heartbeat":
+            self._reply(200 if time.time() - last_heartbeat < 180 else 503)
+            return
         # 健康检查 / 手动验证：GET 直接返回 ok
         self._reply(200)
 
     def _reply(self, code: int):
-        body = b'{"status":"ok"}'
+        body = b'{"status":"ok"}' if code == 200 else b'{"status":"error"}'
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

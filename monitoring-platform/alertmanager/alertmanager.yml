@@ -30,13 +30,18 @@ global:
 route:
   # 根路由：所有告警默认进入（receiver 必填，兜底接收器）
   receiver: 'webhook-default'
-  group_by: ['alertname', 'instance', 'container']   # 分组键：同组告警合并通知
+  group_by: ['alertname', 'hostname', 'instance', 'container']
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
 
   # 子路由：按告警级别/名称精确分发
   routes:
+    - matchers: ['alertname = "Watchdog"']
+      receiver: heartbeat
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
     # 关键告警（磁盘不足 / 容器停止）→ 邮件，continue 让告警继续匹配级别/分类路由
     - matchers:
         - alertname =~ "HostDiskSpace.*|ContainerDown"
@@ -74,6 +79,10 @@ route:
 #    Translator / 自研适配器）再转发到钉钉/企微/飞书。
 # ---------------------------------------------------------------------
 receivers:
+  - name: heartbeat
+    webhook_configs:
+      - url: 'http://webhook-receiver:5001/heartbeat'
+        send_resolved: false
   # 默认兜底：通用 Webhook（指向 compose 内演示接收器 webhook-receiver）
   - name: 'webhook-default'
     webhook_configs:

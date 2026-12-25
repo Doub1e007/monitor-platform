@@ -56,22 +56,17 @@
 ### 1.2 容器告警（`prometheus/rules/container_alerts.yml`）
 
 ```yaml
-# ④ Docker 容器停止运行（每个受监控容器一条，清单与 compose 服务名一致）
-# 旧写法 (time() - container_last_seen{name!=""}) > 60 存在漏报：
-#   容器停止后 cAdvisor 不再上报，序列约 5 分钟 staleness 后被 Prometheus 删除，
-#   表达式变空 → 告警自动 resolved（服务仍停止却不再告警）。
-# 新写法：absent_over_time 在序列消失后仍持续返回 1，直到容器恢复才 resolved；
-#   and on() 兜底：仅当 cAdvisor 能看到至少一个具名容器时才评估，
-#   cAdvisor 自身故障由 CadvisorDown 单独告警，避免连带告警风暴。
 - alert: ContainerDown
-  expr: absent_over_time(container_last_seen{container="nginx"}[2m]) and on() (count(container_last_seen{container!=""}) > 0)
+  expr: |
+    (max without(job, instance) (inventory_service_expected{job="inventory"})
+      unless on(hostname, container) container_last_seen{job="cadvisor",container!=""})
+    and on(hostname) (up{job="cadvisor"} == 1)
+    and on(hostname) container_last_seen{job="cadvisor",container!=""}
+  for: 2m
   labels:
     severity: critical
-    container: nginx
   annotations:
-    summary: '容器 {{ $labels.container }} 已停止运行'
-    description: '容器 {{ $labels.container }} 已超过 2 分钟未上报指标（cAdvisor 已不可见），可能已停止或崩溃，请检查容器状态与日志。'
-
+    summary: '{{ $labels.hostname }} 缺少服务 {{ $labels.container }}'
 # ④.1 容器监控采集组件不可用（与 ContainerDown 兜底条件配套）
 - alert: CadvisorDown
   expr: up{job="cadvisor"} == 0
@@ -368,7 +363,7 @@ curl -s 'http://localhost:9093/api/v2/alerts' | jq '.[] | {labels: .labels.alert
 ```bash
 # 测试容器停止告警：停掉示例业务容器
 docker compose stop nginx
-# 约 2 分钟后 ContainerDown 触发（absent_over_time 2m 窗口），且会持续保持 firing
+# 持续缺失 2 分钟后触发，要求该机仍有其他具名容器指标
 curl -s 'http://localhost:9093/api/v2/alerts' | jq '.[] | select(.labels.alertname=="ContainerDown")'
 # 查看通知是否送达（webhook-receiver 日志 / Loki）
 docker compose logs --tail=5 webhook-receiver

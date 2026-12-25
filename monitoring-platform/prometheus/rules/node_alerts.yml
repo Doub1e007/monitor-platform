@@ -33,7 +33,7 @@ groups:
       # ---- 2. CPU 使用率过高（需求：>90% 持续 5 分钟）----
       # 100 - idle 占比 = CPU 总使用率（rate 取 5 分钟平均）
       - alert: HostHighCpuUsage
-        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        expr: 100 - (avg by (instance, hostname, env, project, team, region, role) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
         for: 5m
         labels:
           severity: warning

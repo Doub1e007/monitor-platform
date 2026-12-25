@@ -1,0 +1,55 @@
+{
+  "uid": "platform-health",
+  "title": "监控平台健康与主机接入",
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "type": "stat", "id": 1, "title": "已接入 / 预期主机",
+      "gridPos": {"x": 0, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId":"A", "instant":true, "expr":"sum(up{job=\"node-exporter\",hostname!=\"\"}) or vector(0)", "legendFormat":"在线"},
+        {"refId":"B", "instant":true, "expr":"count(inventory_target_expected{job=\"inventory\",target_job=\"node-exporter\"})", "legendFormat":"预期"}
+      ]
+    },
+    {
+      "type": "stat", "id": 2, "title": "距上次心跳（秒）",
+      "gridPos": {"x": 8, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig":{"defaults":{"thresholds":{"mode":"absolute","steps":[{"color":"green","value":null},{"color":"red","value":180}]}}},
+      "targets": [{"refId":"A", "instant":true, "expr":"time() - (webhook_last_heartbeat_timestamp_seconds{job=\"platform\"} > 0)"}]
+    },
+    {
+      "type": "stat", "id": 3, "title": "活跃告警（排除心跳）",
+      "gridPos": {"x": 16, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId":"A", "instant":true, "expr":"count(ALERTS{alertstate=\"firing\",alertname!=\"Watchdog\"}) or vector(0)"}]
+    },
+    {
+      "type":"state-timeline", "id":4, "title":"平台采集状态 · 1 正常 / 0 失败",
+      "gridPos":{"x":0,"y":5,"w":12,"h":10},
+      "datasource":{"type":"prometheus","uid":"prometheus"},
+      "fieldConfig":{"defaults":{"thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":1}]},"color":{"mode":"thresholds"}}},
+      "targets":[{"refId":"A","expr":"up{job=~\"platform|prometheus|inventory\"}","legendFormat":"{{job}} · {{instance}}"}]
+    },
+    {
+      "type":"state-timeline", "id":5, "title":"主机采集状态 · 1 正常 / 0 失败",
+      "gridPos":{"x":12,"y":5,"w":12,"h":10},
+      "datasource":{"type":"prometheus","uid":"prometheus"},
+      "fieldConfig":{"defaults":{"thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":1}]},"color":{"mode":"thresholds"}}},
+      "targets":[{"refId":"A","expr":"up{job=~\"node-exporter|cadvisor\"}","legendFormat":"{{hostname}} · {{instance}}"}]
+    },
+    {
+      "type":"timeseries", "id":6, "title":"规则与通知失败次数 · 近 5 分钟",
+      "gridPos":{"x":0,"y":15,"w":24,"h":8},
+      "datasource":{"type":"prometheus","uid":"prometheus"},
+      "targets":[
+        {"refId":"A","expr":"sum(increase(prometheus_rule_evaluation_failures_total[5m]))","legendFormat":"规则计算"},
+        {"refId":"B","expr":"sum(increase(prometheus_notifications_errors_total[5m]))","legendFormat":"告警推送"},
+        {"refId":"C","expr":"sum(increase(alertmanager_notifications_failed_total[5m]))","legendFormat":"通知分发"}
+      ]
+    }
+  ]
+}

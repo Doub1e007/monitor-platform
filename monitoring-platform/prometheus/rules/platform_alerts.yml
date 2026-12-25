@@ -1,0 +1,73 @@
+groups:
+  - name: platform_alerts
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: 监控链路心跳
+
+      - alert: HeartbeatMissing
+        expr: time() - webhook_last_heartbeat_timestamp_seconds{job="platform"} > 180 or absent(webhook_last_heartbeat_timestamp_seconds{job="platform"})
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: 告警心跳异常，请检查 Prometheus、Alertmanager 和接收器
+
+      - alert: PlatformComponentDown
+        expr: up{job="platform"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '平台组件 {{ $labels.instance }} 指标不可达'
+
+      - alert: InventoryUnavailable
+        expr: absent(inventory_target_expected{job="inventory"}) or node_textfile_scrape_error{job="inventory"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 主机清单不可用，检查中心节点 textfile 目录和采集状态
+
+      - alert: InventoryTargetMissing
+        expr: |
+          max without(job, instance) (inventory_target_expected{job="inventory"})
+          unless on(hostname, target_job, address)
+          label_replace(label_replace(up{job=~"node-exporter|cadvisor"}, "target_job", "$1", "job", "(.+)"), "address", "$1", "instance", "(.+)")
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.hostname }} 的 {{ $labels.target_job }} 目标 {{ $labels.address }} 未被发现'
+
+      - alert: MonitoringConfigReloadFailed
+        expr: prometheus_config_last_reload_successful == 0 or alertmanager_config_last_reload_successful == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 配置重载失败'
+
+      - alert: RuleEvaluationFailed
+        expr: increase(prometheus_rule_evaluation_failures_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: '规则组 {{ $labels.rule_group }} 计算失败'
+
+      - alert: NotificationFailed
+        expr: increase(prometheus_notifications_errors_total[5m]) > 0 or increase(alertmanager_notifications_failed_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.instance }} 告警投递失败'
+
+      - alert: LogEntriesDropped
+        expr: increase(promtail_dropped_entries_total[5m]) > 0 or increase(loki_discarded_samples_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 丢弃日志，请检查写入限制及采集端重试'

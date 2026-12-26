@@ -1,0 +1,11 @@
+{
+  "uid":"business-http", "title":"业务入口可用性", "schemaVersion":39, "refresh":"30s",
+  "time":{"from":"now-6h","to":"now"},
+  "panels":[
+    {"id":1,"title":"探测成功率 · 最近 24 小时（已采样）","type":"stat","gridPos":{"x":0,"y":0,"w":12,"h":7},"datasource":{"uid":"prometheus"},"fieldConfig":{"defaults":{"unit":"percentunit"}},"targets":[{"refId":"A","instant":true,"expr":"avg_over_time(probe_success{job=\"business-http\"}[24h])","legendFormat":"{{service}} · {{instance}}"}]},
+    {"id":2,"title":"证书剩余天数 · HTTPS","type":"stat","gridPos":{"x":12,"y":0,"w":12,"h":7},"datasource":{"uid":"prometheus"},"targets":[{"refId":"A","instant":true,"expr":"(probe_ssl_earliest_cert_expiry{job=\"business-http\"} - time()) / 86400","legendFormat":"{{instance}}"}]},
+    {"id":3,"title":"响应时间（秒）","type":"timeseries","gridPos":{"x":0,"y":7,"w":12,"h":9},"datasource":{"uid":"prometheus"},"targets":[{"refId":"A","expr":"probe_duration_seconds{job=\"business-http\"}","legendFormat":"{{instance}}"}]},
+    {"id":4,"title":"HTTP 状态码","type":"timeseries","gridPos":{"x":12,"y":7,"w":12,"h":9},"datasource":{"uid":"prometheus"},"targets":[{"refId":"A","expr":"probe_http_status_code{job=\"business-http\"}","legendFormat":"{{instance}}"}]},
+    {"id":5,"title":"实时探测 · 0 失败 / 1 正常","type":"timeseries","gridPos":{"x":0,"y":16,"w":24,"h":8},"datasource":{"uid":"prometheus"},"targets":[{"refId":"A","expr":"probe_success{job=\"business-http\"} or up{job=\"business-http\"} == 0","legendFormat":"{{team}} · {{instance}}"}]}
+  ]
+}

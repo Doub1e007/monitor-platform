@@ -1,0 +1,49 @@
+groups:
+  - name: operations
+    rules:
+      - alert: BusinessUnavailable
+        expr: probe_success{job="business-http"} == 0 or up{job="business-http"} == 0 or absent(up{job="business-http"})
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: '业务探测失败：{{ $labels.instance }}，检查状态码、响应内容和采集器'
+      - alert: BusinessSlow
+        expr: probe_duration_seconds{job="business-http"} > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} 响应持续超过 2 秒'
+      - alert: CertificateExpiring
+        expr: probe_ssl_earliest_cert_expiry{job="business-http"} - time() < 14 * 86400
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} 证书剩余不足 14 天'
+      - alert: LocalBackupFailed
+        expr: monitoring_backup_local_success{job="inventory"} == 0 or time() - monitoring_backup_local_last_success_seconds{job="inventory"} > 93600 or absent(monitoring_backup_local_success{job="inventory"})
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 本地配置备份失败、缺失或超过 26 小时
+      - alert: RemoteBackupFailed
+        expr: monitoring_backup_remote_enabled{job="inventory"} == 1 unless (monitoring_backup_remote_success{job="inventory"} == 1 and time() - monitoring_backup_remote_last_success_seconds{job="inventory"} <= 93600)
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 异地备份失败或超过 26 小时，请核对连接和校验结果
+      - alert: LogSourceSilent
+        expr: time() - log_canary_last_success_seconds{job="platform"} > 120 or absent(log_canary_last_success_seconds{job="platform",source="nginx"}) or absent(log_canary_last_success_seconds{job="platform",source="docker"})
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $labels.source }} 日志心跳未到达 Loki'
+      - alert: LogWriteFailed
+        expr: increase(promtail_request_duration_seconds_count{status_code!~"2.."}[5m]) > 0 or increase(promtail_batch_retries_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 日志写入失败或重试，请检查采集器和 Loki
+      - alert: GatewayDeliveryFailed
+        expr: increase(notification_failures_total{job="platform"}[5m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: 通知渠道投递失败，请检查值班及升级渠道

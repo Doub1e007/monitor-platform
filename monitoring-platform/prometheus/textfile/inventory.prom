@@ -9,3 +9,4 @@ inventory_service_expected{hostname="monitor-01",env="monitoring",project="monit
 inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="promtail"} 1
 inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="nginx"} 1
 inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="webhook-receiver"} 1
+inventory_service_expected{hostname="monitor-01",env="monitoring",project="monitoring",team="operations",region="default",role="docker-host",container="blackbox"} 1

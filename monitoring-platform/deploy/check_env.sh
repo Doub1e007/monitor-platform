@@ -33,7 +33,7 @@ fail() { FAIL_COUNT=$((FAIL_COUNT + 1)); log_error "  [FAIL] $*"; }
 warn() { WARN_COUNT=$((WARN_COUNT + 1)); log_warn  "  [WARN] $*"; }
 
 # 需要检查占用的端口（与 docker-compose.yml 暴露端口一致）
-CHECK_PORTS=(3000 5001 8080 8081 9090 9093 9100 9080 3100)
+CHECK_PORTS=(3000 5001 8080 8081 9090 9093 9100 9080 3100 9115)
 
 init_log
 acquire_lock "check_env"

@@ -1,0 +1,43 @@
+rule_files: [../operations.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="business-http",instance="demo"}'
+        values: '1+0x10'
+      - series: 'probe_success{job="business-http",instance="demo",team="api"}'
+        values: '1 0 0 1+0x7'
+      - series: 'probe_ssl_earliest_cert_expiry{job="business-http",instance="demo"}'
+        values: '86400+0x10'
+      - series: 'probe_duration_seconds{job="business-http",instance="demo"}'
+        values: '3+0x10'
+      - series: 'monitoring_backup_remote_enabled{job="inventory"}'
+        values: '0 0 1 1 1 1'
+      - series: 'monitoring_backup_remote_success{job="inventory"}'
+        values: '0 0 0 0 1 1'
+      - series: 'monitoring_backup_remote_last_success_seconds{job="inventory"}'
+        values: '0 0 0 0 240 240'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BusinessUnavailable
+        exp_alerts:
+          - exp_labels: {job: business-http, instance: demo, severity: critical, team: api}
+            exp_annotations: {summary: '业务探测失败：demo，检查状态码、响应内容和采集器'}
+      - {eval_time: 3m, alertname: BusinessUnavailable, exp_alerts: []}
+      - {eval_time: 1m, alertname: RemoteBackupFailed, exp_alerts: []}
+      - eval_time: 3m
+        alertname: RemoteBackupFailed
+        exp_alerts:
+          - exp_labels: {job: inventory, severity: critical}
+            exp_annotations: {summary: '异地备份失败或超过 26 小时，请核对连接和校验结果'}
+      - {eval_time: 5m, alertname: RemoteBackupFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: CertificateExpiring
+        exp_alerts:
+          - exp_labels: {job: business-http, instance: demo, severity: warning}
+            exp_annotations: {summary: 'demo 证书剩余不足 14 天'}
+      - eval_time: 6m
+        alertname: BusinessSlow
+        exp_alerts:
+          - exp_labels: {job: business-http, instance: demo, severity: warning}
+            exp_annotations: {summary: 'demo 响应持续超过 2 秒'}

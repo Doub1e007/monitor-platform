@@ -113,14 +113,14 @@ fi
 log_step "[5/6] 服务健康检查"
 
 sleep 3   # 给容器初始化留出时间
-ALL_OK=1
+FAILED_SERVICES=()
 for entry in "${HEALTH_URLS[@]}"; do
   svc="${entry%%|*}"
   url="${entry#*|}"
   if wait_http "$svc" "$url" 30 2; then
     :
   else
-    ALL_OK=0
+    FAILED_SERVICES+=("$svc")
     log_warn "服务 $svc 未就绪（可稍后执行 bash deploy/health_check.sh 复查）"
   fi
 done
@@ -130,11 +130,11 @@ done
 # ---------------------------------------------------------------------
 log_step "[6/6] 部署结果"
 
-if [ "$ALL_OK" = "1" ]; then
-  log_info "全部服务已就绪 ✔"
-else
-  log_warn "部分服务未就绪，请结合 health_check.sh 排查"
+if [ "${#FAILED_SERVICES[@]}" -gt 0 ]; then
+  die "部署未通过就绪检查: ${FAILED_SERVICES[*]}。请检查 docker compose logs --tail=50 ${FAILED_SERVICES[*]}"
 fi
+python3 "$SCRIPT_DIR/readiness.py" 2>&1 | tee -a "$LOG_FILE" || die "部署未通过指标验收"
+log_info "全部服务已就绪，采集和查询通过 ✔"
 
 echo ""
 log_info "============================================================"

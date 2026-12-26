@@ -3,6 +3,7 @@ monitoring-platform/.env
 monitoring-platform/logs/
 monitoring-platform/backups/
 monitoring-platform/reports/
+monitoring-platform/prometheus/textfile/backup.prom*
 __pycache__/
 *.tar.gz
 

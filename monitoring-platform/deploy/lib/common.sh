@@ -30,19 +30,20 @@ export COMPOSE_PROJECT="${COMPOSE_PROJECT:-monitoring}"
 
 # 各服务探活地址（容器内网端口；宿主机端口不同时以 docker compose ps 为准）
 export HEALTH_URLS=(
-  "prometheus|http://127.0.0.1:9090/-/healthy"
-  "alertmanager|http://127.0.0.1:9093/-/healthy"
+  "prometheus|http://127.0.0.1:9090/-/ready"
+  "alertmanager|http://127.0.0.1:9093/-/ready"
+  "blackbox|http://127.0.0.1:9115/metrics"
   "grafana|http://127.0.0.1:3000/api/health"
   "node-exporter|http://127.0.0.1:9100/metrics"
   "cadvisor|http://127.0.0.1:8080/metrics"
   "loki|http://127.0.0.1:3100/ready"
-  "promtail|http://127.0.0.1:9080/targets"
+  "promtail|http://127.0.0.1:9080/ready"
   "nginx|http://127.0.0.1:8081/"
   "webhook-receiver|http://127.0.0.1:5001/"
 )
 
 # 关键服务清单（start/stop/health 默认只针对核心监控组件）
-export CORE_SERVICES=(prometheus alertmanager grafana node-exporter cadvisor loki promtail webhook-receiver)
+export CORE_SERVICES=(prometheus alertmanager grafana node-exporter cadvisor loki promtail webhook-receiver blackbox)
 
 # 容错开关：非零则检查不通过即终止，默认关（继续执行并汇总报告）
 export STRICT_MODE="${STRICT_MODE:-0}"

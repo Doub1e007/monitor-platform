@@ -18,6 +18,8 @@ networks:
           gateway: 172.28.0.1
 
 volumes:
+  notification-state:
+    driver: local
   # 命名卷：数据保存在 Docker 管理目录，容器删除不丢数据
   prometheus-data:
     driver: local
@@ -35,6 +37,14 @@ volumes:
     driver: local
 
 services:
+  blackbox:
+    container_name: blackbox
+    image: prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
+    networks: [monitoring-net]
+    ports: ['127.0.0.1:9115:9115']
+    volumes: ['./blackbox/config.yml:/etc/blackbox_exporter/config.yml:ro']
+    command: ['--config.file=/etc/blackbox_exporter/config.yml']
   # ---------------------------------------------------------------
   # 1. Prometheus：指标采集 / 存储 / 告警计算（TSDB）
   # ---------------------------------------------------------------
@@ -237,12 +247,6 @@ services:
     # 两者均由 Promtail 文件采集，用 logtype 标签区分。
 
   # ---------------------------------------------------------------
-  # 8.（示例）Webhook 通知接收器：Alertmanager 告警通知的演示网关
-  #    功能：接收 Alertmanager POST 的告警 JSON，把通知摘要打印到 stdout，
-  #          由 Promtail（docker_sd）自动采集进 Loki，可查询
-  #          {container="webhook-receiver"} 验证"告警 → 通知"链路。
-  #    说明：生产环境替换为钉钉/企业微信/飞书机器人或真实通知网关，
-  #          只需修改 alertmanager/alertmanager.yml 中各 receiver 的 URL。
   # ---------------------------------------------------------------
   webhook-receiver:
     image: python:3.12-alpine
@@ -252,9 +256,17 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "5001:5001"                  # 对外暴露：本机可直接访问/测试
+      - "127.0.0.1:5001:5001"
+    environment:
+      NOTIFY_MODE: ${NOTIFY_MODE:-demo}
+      NOTIFY_ROUTES: ${NOTIFY_ROUTES:-}
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3000}
+      RUNBOOK_URL: ${RUNBOOK_URL:-}
+      LOG_CANARY: '1'
     volumes:
-      - ./webhook/server.py:/app/server.py:ro
+      - ./webhook:/app:ro
+      - notification-state:/state
+    working_dir: /state
     command:
       - 'python3'
       - '-u'

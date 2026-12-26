@@ -16,6 +16,14 @@ HOSTS = [dict(hostname=name, env='prod', team='ops', project='mall', node=name +
 
 
 def sample_query(source, expression, timestamp):
+    if 'probe_success' in expression:
+        return [({'instance': 'http://nginx/'}, 1)]
+    if 'log_canary' in expression:
+        return [({'source': source_name}, 30) for source_name in ('docker', 'nginx')]
+    if 'monitoring_backup' in expression:
+        return [({'__name__': 'monitoring_backup_remote_enabled'}, 0)]
+    if 'notification_demo' in expression:
+        return [({}, 0)]
     if source == 'LOKI':
         return [] if 'status' in expression or 'FATAL' in expression else [({}, 120)]
     if expression == collect.QUERIES['up']:
@@ -38,6 +46,27 @@ def sample_query(source, expression, timestamp):
 
 
 class InspectionTest(unittest.TestCase):
+    @patch('collect.request', return_value=[{'labels': {'alertname': 'BusinessUnavailable'}}])
+    def test_operations(self, request):
+        def failure(source, expression, timestamp):
+            if 'monitoring_backup' in expression:
+                return [({'__name__': 'monitoring_backup_remote_' + key}, value)
+                        for key, value in [('enabled', 1), ('success', 0), ('last_success_seconds', NOW.timestamp() - 60)]]
+            if 'log_canary' in expression:
+                return [({'source': 'nginx'}, 10), ({'source': 'docker'}, 210)]
+            if 'probe_success' in expression:
+                return [({'instance': 'http://nginx/'}, 0.985 if 'avg_over_time' in expression else 0)]
+            return sample_query(source, expression, timestamp)
+
+        with tempfile.TemporaryDirectory() as folder, patch('collect.query', side_effect=failure):
+            report = collect.collect(NOW, HOSTS, Path(folder))
+        text = main.summarize(report)
+        self.assertIn('98.50%', text)
+        issues = [row['section'] for row in report['rows'] if row['status'] == '异常']
+        for section in ('日志链路', '业务探测', '异地备份', '告警明细'):
+            self.assertEqual(issues.count(section), 1)
+        self.assertNotIn('当前告警', issues)
+
     def test_previous_calendar_day(self):
         day, end, duration = collect.yesterday(NOW)
         self.assertEqual(day, '2025-12-31')

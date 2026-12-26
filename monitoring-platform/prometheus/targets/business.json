@@ -1,0 +1,3 @@
+[
+  {"targets":["http://nginx/"], "labels":{"module":"nginx_home", "service":"homepage", "env":"monitoring", "project":"monitoring", "team":"operations"}}
+]

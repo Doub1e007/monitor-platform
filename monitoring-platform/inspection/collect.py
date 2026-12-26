@@ -16,6 +16,10 @@ ENDPOINTS = {
     'ALERTMANAGER': 'http://127.0.0.1:9093',
 }
 QUERIES = {
+    'business': 'probe_success{job="business-http"} or up{job="business-http"} == 0',
+    'logs': 'time() - log_canary_last_success_seconds{job="platform"}',
+    'backup': '{job="inventory",__name__=~"monitoring_backup_.*"}',
+    'demo': 'notification_demo_mode{job="platform"}',
     'up': 'up{job=~"node-exporter|cadvisor|platform|inventory|prometheus"}',
     'cpu': '100 - avg by(hostname) (rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[5m])) * 100',
     'memory': '100 * (1 - node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"})',
@@ -24,9 +28,9 @@ QUERIES = {
     'heartbeat': 'time() - webhook_last_heartbeat_timestamp_seconds{job="platform"}',
 }
 LOGS = {
-    'Nginx 请求': '{job="nginx",logtype="access"}',
-    'Nginx 5xx': '{job="nginx",logtype="access"} | json status="status" | status >= 500 | __error__=""',
-    'Docker 日志': '{job="docker"}',
+    'Nginx 请求': '{job="nginx",logtype="access"} != "monitor-canary-" != "Blackbox Exporter"',
+    'Nginx 5xx': '{job="nginx",logtype="access"} != "monitor-canary-" != "Blackbox Exporter" | json status="status" | status >= 500 | __error__=""',
+    'Docker 日志': '{job="docker"} != "monitor-canary-"',
     'ERROR/FATAL 匹配行': '{job="docker"} |~ "(?i)\\\\b(ERROR|FATAL)\\\\b"',
 }
 
@@ -87,6 +91,36 @@ def collect(now, hosts, folder):
         return query('PROMETHEUS', expression, timestamp if timestamp is not None else int(now.timestamp()))
 
     results = {name: attempt(name, prom, expr) or [] for name, expr in QUERIES.items()}
+    if results['demo'] and results['demo'][0][1] == 1:
+        add('通知', '异常', '演示模式，未向值班人员发送通知')
+    ages = {labels['source']: value for labels, value in results['logs']}
+    for source in ('nginx', 'docker'):
+        age = ages.get(source)
+        if age is None:
+            add('日志链路', '未知', source + ' 缺少心跳指标')
+        else:
+            add('日志链路', '正常' if 0 <= age <= 120 else '异常', f'{source} · 最近成功距今 {age:.0f} 秒' if age < now.timestamp() else source + ' 未收到心跳')
+    metrics = {labels['__name__']: value for labels, value in results['backup']}
+    enabled = metrics.get('monitoring_backup_remote_enabled')
+    if enabled is None:
+        add('异地备份', '未知', '缺少备份状态，请检查备份任务及 textfile 采集')
+    elif enabled == 0:
+        add('异地备份', '统计', '未启用')
+    else:
+        last = metrics.get('monitoring_backup_remote_last_success_seconds', 0)
+        age = (now.timestamp() - last) / 3600
+        ok = metrics.get('monitoring_backup_remote_success') == 1 and last and 0 <= age <= 26
+        add('异地备份', '正常' if ok else '异常', ('最近一次同步校验成功' if ok else '同步失败或超时') + (f' · 上次成功距今 {age:.1f} 小时' if last else ' · 无成功记录'))
+    if metrics.get('monitoring_backup_local_success') == 0:
+        add('配置备份', '异常', '最近一次本地打包失败')
+    history = attempt('昨日业务', prom, f'avg_over_time(probe_success{{job="business-http"}}[{seconds}s])', end - 0.001)
+    rates = {labels['instance']: rate for labels, rate in history or []}
+    if not results['business']:
+        add('业务探测', '未知', '无业务探测样本')
+    for labels, value in results['business']:
+        target = labels['instance']
+        add('业务探测', '正常' if value == 1 else '异常', target + (' 可用' if value == 1 else ' 失败'))
+        add('昨日业务', '统计' if target in rates else '未知', target + (f' · 采样可用率 {rates[target]:.2%}' if target in rates else ' 无样本'))
     targets = {(labels.get('job'), labels.get('instance'), labels.get('hostname')): value
                for labels, value in results['up']}
     platform_ok = 0
@@ -145,7 +179,7 @@ def collect(now, hosts, folder):
 
     alerts = attempt('当前告警', current_alerts)
     if alerts is not None:
-        add('当前告警', '异常' if alerts else '正常', f'{len(alerts)} 条未静默、未抑制告警')
+        add('当前告警', '统计' if alerts else '正常', f'{len(alerts)} 条未静默、未抑制告警')
         for labels in alerts:
             add('告警明细', '异常', ' · '.join(labels[key] for key in ('severity', 'alertname', 'hostname', 'instance', 'container', 'mountpoint') if key in labels))
 

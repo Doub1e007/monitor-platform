@@ -74,7 +74,7 @@ scrape_configs:
         refresh_interval: 30s
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: 'inventory_.*'
+        regex: '(inventory|monitoring_backup)_.*'
         action: drop
 
     # ---- 抓取参数（均继承 global，可按需覆盖）----
@@ -135,6 +135,23 @@ scrape_configs:
     params:
       collect[]: [textfile]
 
+  - job_name: business-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/business.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [module]
+        regex: '(.+)'
+        target_label: __param_module
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
   - job_name: platform
     static_configs:
       - targets: ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'promtail:9080', 'webhook-receiver:5001']

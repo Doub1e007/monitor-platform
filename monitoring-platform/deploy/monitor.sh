@@ -139,7 +139,10 @@ case "$CMD" in
     log_info "==================== 一键运维流程开始 ===================="
     # check_env.sh 有失败项即返回 1；非严格模式下应继续后续流程，
     # 用 || 兜底避免 set -e 让一键流程在第一步中断。
-    bash "$SCRIPT_DIR/check_env.sh" || log_warn "环境检查存在失败项，继续后续流程"
+    bash "$SCRIPT_DIR/check_env.sh" || {
+      if [ "${STRICT_MODE:-0}" = 1 ]; then die "环境检查未通过"; fi
+      log_warn "环境检查存在失败项，继续后续流程"
+    }
     bash "$SCRIPT_DIR/backup.sh"
     bash "$SCRIPT_DIR/deploy.sh"
     bash "$SCRIPT_DIR/health_check.sh"

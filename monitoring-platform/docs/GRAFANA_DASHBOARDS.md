@@ -8,6 +8,8 @@
 | Linux 服务器监控 | `grafana/dashboards/linux-server-monitoring.json` | `linux-server-monitoring` |
 | Docker 容器监控 | `grafana/dashboards/docker-container-monitoring.json` | `docker-container-monitoring` |
 | 监控总览（含 Loki 日志面板） | `grafana/dashboards/monitoring-overview.json` | `monitoring-overview` |
+| 监控平台健康与主机接入 | `grafana/dashboards/platform-health.json` | `platform-health` |
+| 业务入口可用性 | `grafana/dashboards/business.json` | `business-http` |
 
 > 数据源引用统一使用固定 uid（`prometheus` / `loki`），任意环境 `docker compose up` 后开箱即用。总览看板同时引用 Prometheus 与 Loki 数据源，并包含一组 `{job="docker"}` 容器日志面板。
 

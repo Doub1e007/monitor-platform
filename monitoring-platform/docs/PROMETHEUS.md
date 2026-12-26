@@ -59,13 +59,15 @@ scrape_configs:
     file_sd_configs:
       - files:
           - /etc/prometheus/targets/node/*.yml
-        refresh_interval: 5m
+          - /etc/prometheus/targets/node/managed.json
+        refresh_interval: 30s
 
   - job_name: 'cadvisor'
     file_sd_configs:
       - files:
           - /etc/prometheus/targets/cadvisor/*.yml
-        refresh_interval: 5m
+          - /etc/prometheus/targets/cadvisor/managed.json
+        refresh_interval: 30s
     metric_relabel_configs:
       - source_labels: [container_label_com_docker_compose_service]
         regex: '(.+)'
@@ -76,7 +78,14 @@ scrape_configs:
 
 > 说明：上表只展示到 `scrape_configs`；`prometheus.yml` 末尾还有 `alerting` 段用于对接 Alertmanager（:9093），逐项说明与测试方式见 [ALERTMANAGER.md](ALERTMANAGER.md)。
 
-### 2.2 主机与容器清单：见 [统一接入](FLEET.md)，旧 hosts.yml 仅供兼容。
+### 2.2 主机与容器清单
+
+见[统一接入](FLEET.md)。以上配置和下方规则仅展示原理，勿覆盖[实际配置](../prometheus/prometheus.yml)或生成的 `managed.json`。
+
+### 2.3 平台与业务目标
+
+`inventory` 抓取清单和备份指标；`platform` 抓取各组件自身的指标；`business-http` 通过 Blackbox 探测[业务目标](../prometheus/targets/business.json)。查询 `probe_success` 判断业务结果，不能只看 `up`。
+
 ### 2.4 `prometheus/rules/node_alerts.yml`（服务器告警规则）
 
 ```yaml
@@ -234,7 +243,7 @@ groups:
 | `job_name` | 任务名，也是时序上的 `job` 标签 | 按采集对象拆分：prometheus / node-exporter / cadvisor |
 | `static_configs` | 静态目标列表 | Prometheus 自监控使用 |
 | `file_sd_configs` | 从文件动态加载目标（文件服务发现） | 服务器/主机清单，增删免重启 |
-| `refresh_interval` | 重新读取目标文件的间隔 | 默认 5m |
+| `refresh_interval` | 重新读取目标文件的间隔 | 本项目设为 30s |
 | `metric_relabel_configs` | 抓取后对指标做裁剪/标签改写 | cAdvisor 标签标准化：compose 服务名 → `container` |
 
 ### 3.4 rules 文件字段
@@ -450,10 +459,6 @@ curl -s 'http://localhost:9090/api/v1/rules' | jq '.data.groups[].name'
 
 ---
 
-## 七、后续阶段衔接（预留）
+## 七、下一步
 
-| 阶段 | 内容 | 本阶段已做的铺垫 |
-|---|---|---|
-| 告警通知 | Alertmanager + 邮件/钉钉/企微 | 告警规则已就绪，rules 按 severity 分级 |
-| 日志链路 | Loki + Promtail | 与 Prometheus 共用 Grafana |
-| 生产看板 | 更多场景看板 | 容器 `container` 标签已标准化 |
+核对采集目标后，进入[看板设计](GRAFANA_DASHBOARDS.md)、[日志链路](LOGGING.md)和[告警通知](ALERTMANAGER.md)。

@@ -1,5 +1,7 @@
 # 运维自动化脚本（deploy/）
 
+> 当前版本部署验收、异地备份校验与恢复请按[运维手册](../docs/OPERATIONS.md)执行。旧版只记录远端失败警告的行为已取消。
+
 《基于 Docker 容器化的服务器监控与日志分析平台》运维自动化模块，覆盖 **环境检查 → 自动部署 → 启动服务 → 健康检查 → 配置备份** 完整运维链路。
 
 ## 快速开始
@@ -21,7 +23,9 @@ bash deploy/backup.sh        # 5. 配置备份
 
 | 脚本 | 功能 | 依赖 |
 |---|---|---|
-| `monitor.sh` | 运维入口，聚合全部子命令（all / check / deploy / start / stop / restart / status / health / backup / logs） | 其余脚本 |
+| `monitor.sh` | 运维入口，聚合 all / check / deploy / start / stop / restart / status / health / backup / logs / inventory / inspect | 其余脚本 |
+| `inventory.py` | 生成或检查主机清单、预期指标和采集目标 | Python 3.8+ |
+| `readiness.py` | 查询实际采集目标、业务探测与严格模式日志心跳 | Python 3.8+、Prometheus |
 | `check_env.sh` | 环境检查：Linux 版本、Docker 状态、Docker Compose、端口占用、磁盘空间 | `lib/common.sh` |
 | `deploy.sh` | 自动部署：环境预检 → 准备 .env → 拉镜像 → 启动 → 健康检查 | `check_env.sh` |
 | `start.sh` | 启动服务（默认核心监控组件，可指定服务 / --all）并等待就绪 | `lib/common.sh` |
@@ -76,7 +80,7 @@ STRICT_MODE=1 bash deploy/deploy.sh      # 环境检查失败即终止
 ### 3. 启动服务 `start.sh`
 
 ```bash
-bash deploy/start.sh                      # 启动核心监控服务（prometheus/alertmanager/grafana/node-exporter/cadvisor/loki/promtail）
+bash deploy/start.sh                      # 启动核心监控服务（不含示例 Nginx）
 bash deploy/start.sh --all                # 启动全部服务（含 nginx 示例）
 bash deploy/start.sh grafana prometheus   # 启动指定服务
 ```

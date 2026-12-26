@@ -48,7 +48,7 @@ Prometheus 的 `Watchdog` 持续触发，Alertmanager 每分钟向接收器投�
 **必须在另一台独立机器上部署外部检查才能发现整机停机**。需要 Bash、curl、flock、grep 和独立通知网关（接收 JSON `alertname`、`status`，成功返回 2xx）。不要把通知发回本平台的演示接收器。将 `agent/check-heartbeat.sh` 放到该机，私有环境文件配置：
 
 ```bash
-export HEARTBEAT_URL=http://192.168.10.10:5001/heartbeat
+export HEARTBEAT_URL=https://monitor.example.invalid/heartbeat
 export NOTIFY_URL=https://notify.example.com/monitoring
 ```
 

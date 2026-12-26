@@ -1,4 +1,6 @@
-# Python 自动化巡检与每日运维报告
+# 第八阶段：Python 自动化巡检与每日运维报告
+
+[全部文档](../../README.md#文档导航) · [上一步：告警通知](ALERTMANAGER.md) · [上线与故障处置](OPERATIONS.md)
 
 巡检脚本从 Prometheus、Loki、Alertmanager、主机清单和配置备份读取数据，生成一份 HTML 报告及同内容 JSON 快照。报告分成当前状态和前一自然日统计：跨日执行时，统计窗口固定为昨天 00:00:00 到今天 00:00:00，不受执行时刻影响。
 
@@ -24,14 +26,16 @@ python3 -B inspection/main.py --output /var/lib/monitoring/reports
 - CPU 为最近 5 分钟平均，磁盘按挂载点取最高值；
 - 容器服务按 `inventory.json` 的预期服务名判断，副本数不参与健康结论；
 - 日志查询依赖 Loki 标签和 Nginx JSON 日志格式；
-- 配置备份检查最近 26 小时内的压缩包，并验证编排文件和主机清单存在。
+- 业务探测展示当前可用性和昨日采样可用率；无历史样本时为未知；
+- 日志来源分别检查 Nginx 与 Docker 心跳；通知网关处于演示模式会提示异常；
+- 本地备份检查最近 26 小时内的压缩包及必要文件；启用异地备份后另查远端同步状态和上次成功时间。
 
 ## 通知
 
-通知网关只接收一个 JSON 字段 `text`，成功返回 HTTP 2xx。不要把通知 URL 写入仓库：
+巡检发送 `{"text":"摘要"}`，要求网关成功时返回 HTTP 2xx。以下示例使用本机网关，须先按[值班配置](OPERATIONS.md)启用生产通知，否则演示模式会返回 503。不要把真实渠道地址写入仓库：
 
 ```bash
-export INSPECTION_WEBHOOK_URL=https://notify.example.com/ops
+export INSPECTION_WEBHOOK_URL=http://127.0.0.1:5001/report
 bash deploy/monitor.sh inspect --notify
 ```
 
@@ -47,7 +51,7 @@ bash deploy/monitor.sh inspect --notify
 
 将路径替换为实际安装目录，先手动运行一次创建日志目录，再将任务加入运行用户的 `crontab -e`。按服务器本地时区执行。环境文件使用 `export` 导出 `INSPECTION_WEBHOOK_URL`，按需覆盖 `PROMETHEUS_URL`、`LOKI_URL`、`ALERTMANAGER_URL`（默认本机 9090、3100、9093）及 `BACKUP_DIR`。限制文件读取权限。未配置通知时直接使用 `daily.cron` 中的本地归档命令。Shell 入口使用锁，同日重跑覆盖当天报告；重复使用 `--notify` 会再次推送。
 
-昨日告警按曾处于 firing 的标签组合计数，不是故障次数或恢复数；容器启动时间变化不包括所有重建。日志统计只覆盖已接入的日志流，不代表每台远端主机。备份检查不验证异地同步或恢复能力。需要 Python 3.8+，无第三方依赖。
+昨日告警按曾处于 firing 的标签组合计数，不是故障次数或恢复数；容器启动时间变化不包括所有重建。日志统计只覆盖已接入的日志流，不代表每台远端主机。异地备份状态来自备份任务上报的指标，巡检不会重新下载或恢复远程文件。需要 Python 3.8+，无第三方依赖。
 
 ## 退出码
 

@@ -1,4 +1,4 @@
-# Loki + Promtail 日志分析运维指南
+# Loki + Alloy 日志分析运维指南
 
 > 对应《基于 Docker 容器化的服务器监控与日志分析平台》第六阶段交付：日志分析能力。
 > 本文覆盖：组件职责、配置说明、**日志流转流程**、**LogQL 查询案例**、**企业实战排查场景**。
@@ -10,22 +10,23 @@
 | 组件 | 镜像 | 端口 | 职责 |
 |---|---|---|---|
 | Loki | grafana/loki:3.2.1 | 3100 | 日志聚合存储 / 查询引擎（LogQL） |
-| Promtail | grafana/promtail:3.2.1 | 9080 | 日志采集代理（容器 + Nginx 文件） |
+| Alloy | grafana/alloy:v1.23.0 | 9080 | 中心日志采集，支持[远端扩展与旧版迁移](LOGGING.md) |
 
 > 采集对象：
-> 1. **Docker 容器日志** —— Promtail 通过 docker.sock 服务发现，采集所有容器 stdout/stderr；
-> 2. **Nginx 访问日志** —— Promtail 分别监听 `access.log` / `error.log`（`logtype` 标签区分），access.log 按 JSON 解析成结构化字段；
+> 1. **Docker 容器日志** —— Alloy 通过 Docker Socket 发现容器，采集 stdout/stderr；
+> 2. **Nginx 访问日志** —— Alloy 分别监听 `access.log` / `error.log`（`logtype` 标签区分），访问日志可在查询时解析 JSON；
 > 3. **错误日志查询** —— 通过 `level` / `logtype="error"` / `stream="stderr"` 标签快速过滤（见 LogQL 案例）。
 
 ## 二、目录结构（本阶段新增/修改）
 
 ```
 monitoring-platform/
-├── docker-compose.yml                  # 新增 loki / promtail / nginx 示例服务
+├── docker-compose.yml                  # loki / alloy / nginx 示例服务
 ├── loki/
 │   └── config.yml                      # Loki 配置（存储/保留期/限额）
-├── promtail/
-│   └── config.yml                      # Promtail 配置（容器 + Nginx 采集）
+├── alloy/
+│   ├── config.alloy                    # 推送、标签和 Nginx 文件采集
+│   └── docker.alloy                    # 容器发现与日志处理
 ├── grafana/provisioning/datasources/
 │   └── loki.yml                        # Grafana 自动注册 Loki 数据源
 └── docs/
@@ -46,15 +47,15 @@ monitoring-platform/
 | `limits_config.per_stream_rate_limit` | `3MB` / burst `15MB` | 单流写入限速（单位是 B/s，不是条/秒） |
 | `compactor` | `retention_enabled: true` | 段名必须是 `compactor`（旧 `compactor_config` 无效），并指定 `delete_request_store: filesystem` 才能据此清理过期数据 |
 
-### 3.2 `promtail/config.yml` 关键项
+### 3.2 `alloy/*.alloy` 关键项
 
 | 配置 | 说明 |
 |---|---|
-| `clients.url` | 推送到 `http://loki:3100/loki/api/v1/push` |
-| `docker_sd_configs` | 自动发现 Docker 容器日志（每 5s 刷新） |
-| `relabel_configs` | 打标签：`job="docker"`（必须显式补，Promtail 不会自动把 job_name 落到标签上，不补则 `{job="docker"}` 恒为空）/ `container` / `compose_service` / `stream` / `image` |
-| `job_name: nginx` | 静态采集 `/var/log/nginx/access.log` 与 `error.log`，在 `static_configs.labels` 里显式声明 `logtype` / `env`；access.log 用 `match` 仅对 JSON 解析出 `status` / `remote_addr` 等字段，error.log 保留原文 |
-| `positions.filename` | 采集断点持久化，重启不重复推送 |
+| `loki.write` | 中心推送到 `http://loki:3100/loki/api/v1/push`，远端经 HTTPS 鉴权代理 |
+| `discovery.docker` | 自动发现 Docker 容器（每 5s 刷新） |
+| `discovery.relabel` | 设置 `job="docker"`、`container`、`compose_service`、`stream` 等标签 |
+| `loki.source.file` | 读取 Nginx 文件，设置 `logtype`，访问日志解析 `time_local` |
+| `--storage.path` | `/positions/alloy`，升级时须核对断点和样本 |
 
 ## 四、LogQL 查询案例
 
@@ -200,10 +201,10 @@ count_over_time({container="order-service"} |= "ERROR" [5m])
 
 ```bash
 # 查看日志组件状态
-docker compose ps loki promtail
+docker compose ps loki alloy
 
-# 查看 Promtail 采集日志（排障首选）
-docker compose logs -f promtail
+# 查看 Alloy 采集日志（排障首选）
+docker compose logs -f alloy
 
 # 查看 Loki 运行日志
 docker compose logs -f loki
@@ -211,11 +212,11 @@ docker compose logs -f loki
 # Loki 就绪探活
 curl -sf http://localhost:3100/ready && echo "Loki OK"
 
-# Promtail 状态页（Targets：采集进度）
-curl -sf http://localhost:9080/targets | head
+# Alloy 就绪状态
+curl -fsS http://127.0.0.1:9080/-/ready
 
 # 校验配置语法（本地无 docker 时可用镜像内二进制校验）
-docker compose exec promtail promtail -config.file=/etc/promtail/config.yml -dry-run 2>&1 | head
+docker compose exec -T alloy alloy validate /etc/alloy
 ```
 
 ## 七、与指标监控的联动

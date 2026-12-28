@@ -1,0 +1,4 @@
+[
+  {"targets":["https://monitor.example.invalid/heartbeat"],"labels":{"module":"heartbeat","service":"central-heartbeat","env":"prod","team":"operations"}},
+  {"targets":["https://shop.example.invalid/health"],"labels":{"module":"http_2xx","service":"checkout","env":"prod","team":"shop"}}
+]

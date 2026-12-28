@@ -1,1 +1,3 @@
 0 9 * * * cd /opt/monitoring-platform && bash deploy/monitor.sh inspect
+30 9 * * 1 cd /opt/monitoring-platform && bash deploy/monitor.sh report weekly
+45 9 1 * * cd /opt/monitoring-platform && bash deploy/monitor.sh report monthly

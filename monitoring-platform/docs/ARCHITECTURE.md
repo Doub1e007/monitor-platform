@@ -16,13 +16,14 @@
 
 ## 数据流
 
-箭头表示数据流向。指标由 Prometheus 主动抓取，日志由 Promtail 推送。
+箭头表示数据流向。指标由 Prometheus 主动抓取，日志由 Alloy 推送。值班台只读采集清单和报告，事件处理与网关共用一个持久卷。
 
 ```mermaid
 flowchart LR
     Hosts[Node Exporter / cAdvisor] --> P[Prometheus]
     HTTP[网站与 API] --> B[Blackbox Exporter] --> P
-    Files[Nginx 文件和容器日志] --> T[Promtail] --> L[Loki]
+    Files[中心和远端的容器与文件日志] --> T[Alloy] --> L[Loki]
+    M[中间件指标端点] --> P
     P --> G[Grafana]
     L --> G
     P --> A[Alertmanager] --> W[通知网关]
@@ -33,6 +34,14 @@ flowchart LR
     A --> R
     R --> Report[HTML / JSON 日报]
     R -->|可选推送| W
+    W --> DB[(事件库与待投递队列)]
+    G -->|组织角色| Desk[值班台]
+    DB <--> Desk
+    Report --> Desk
+    Desk -->|限时静默| A
+    HTTP --> O[独立探测节点]
+    W -->|只读心跳| O
+    O --> BackupDuty[独立值班渠道]
 ```
 
 ## 部署前要确认的三件事

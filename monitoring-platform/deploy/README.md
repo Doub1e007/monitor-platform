@@ -25,6 +25,9 @@ bash deploy/backup.sh        # 5. 配置备份
 |---|---|---|
 | `monitor.sh` | 运维入口，聚合 all / check / deploy / start / stop / restart / status / health / backup / logs / inventory / inspect | 其余脚本 |
 | `inventory.py` | 生成或检查主机清单、预期指标和采集目标 | Python 3.8+ |
+| `preflight.py` / `rollout.py` | 生产门禁、候选版本预检、失败回滚 | [发布与恢复](../docs/RELIABILITY.md) |
+| `recovery.py` | 独立离线卷快照、校验、恢复到新目标 | Docker、Python、临时工具镜像 |
+| `remediate.py` | 仅对活动告警重跑本地巡检或备份，含冷却与复核 | 本机 Prometheus、操作人授权 |
 | `readiness.py` | 查询实际采集目标、业务探测与严格模式日志心跳 | Python 3.8+、Prometheus |
 | `check_env.sh` | 环境检查：Linux 版本、Docker 状态、Docker Compose、端口占用、磁盘空间 | `lib/common.sh` |
 | `deploy.sh` | 自动部署：环境预检 → 准备 .env → 拉镜像 → 启动 → 健康检查 | `check_env.sh` |
@@ -41,7 +44,7 @@ bash deploy/backup.sh        # 5. 配置备份
 monitoring-platform/
 ├── docker-compose.yml
 ├── .env / .env.example
-├── prometheus/  alertmanager/  grafana/  loki/  promtail/
+├── prometheus/  alertmanager/  grafana/  loki/  alloy/  webhook/  standby/
 └── deploy/
     ├── monitor.sh        # 运维入口
     ├── check_env.sh      # 环境检查
@@ -58,7 +61,7 @@ monitoring-platform/
 
 ### 1. 环境检查 `check_env.sh`
 
-检查 **Linux 发行版 / 内核 / 架构**、**Docker 安装与守护进程**、**Docker Compose**、**监控平台所需端口**（3000/5001/8080/8081/9090/9093/9100/9080/3100）、**磁盘空间**。
+检查 Linux、Docker、Compose、[平台所需端口](../README.md#3-服务入口)和磁盘空间。端口已被占用时核对当前 Compose 项目。
 
 ```bash
 bash deploy/check_env.sh                 # 输出报告（存在失败返回 1，但继续）
@@ -71,7 +74,7 @@ STRICT_MODE=1 bash deploy/check_env.sh   # 严格模式：失败即退出非 0
 
 ```bash
 bash deploy/deploy.sh
-SKIP_ENV_CHECK=1 bash deploy/deploy.sh   # 跳过环境检查
+SKIP_ENV_CHECK=1 bash deploy/deploy.sh   # 仅演示或测试，生产禁止跳过
 STRICT_MODE=1 bash deploy/deploy.sh      # 环境检查失败即终止
 ```
 
@@ -80,7 +83,7 @@ STRICT_MODE=1 bash deploy/deploy.sh      # 环境检查失败即终止
 ### 3. 启动服务 `start.sh`
 
 ```bash
-bash deploy/start.sh                      # 启动核心监控服务（不含示例 Nginx）
+bash deploy/start.sh                      # 核心服务含日志心跳需要的 Nginx 和值班台
 bash deploy/start.sh --all                # 启动全部服务（含 nginx 示例）
 bash deploy/start.sh grafana prometheus   # 启动指定服务
 ```
@@ -92,13 +95,13 @@ bash deploy/start.sh grafana prometheus   # 启动指定服务
 ```bash
 bash deploy/health_check.sh               # 检查核心服务
 bash deploy/health_check.sh --all         # 检查全部服务
-bash deploy/health_check.sh --services loki promtail
+bash deploy/health_check.sh --services loki alloy
 STRICT_MODE=1 bash deploy/health_check.sh # 有失败即退出 1
 ```
 
 ### 5. 配置备份 `backup.sh`
 
-备份 `docker-compose.yml`、`.env`、Prometheus / Alertmanager / Grafana / Loki / Promtail 全部配置文件，打包为 `backups/monitoring-config.<时间戳>.tar.gz`，**默认保留最近 7 份**。
+备份编排、`.env`、监控配置、Alloy、值班台和脚本，打包为 `backups/monitoring-config.<时间戳>.tar.gz`，**默认保留最近 7 份**。恢复需要配套 `.sha256` 和不存在的目标目录。数据卷与报告另做[离线快照](../docs/RELIABILITY.md)。
 
 ```bash
 bash deploy/backup.sh                          # 备份
@@ -118,6 +121,12 @@ bash deploy/monitor.sh restart [服务名...]
 bash deploy/monitor.sh status           # 容器状态
 bash deploy/monitor.sh health [--all]
 bash deploy/monitor.sh backup
+bash deploy/monitor.sh inventory --change /srv/review/inventory-change.json
+bash deploy/monitor.sh inspect
+bash deploy/monitor.sh report weekly
+bash deploy/monitor.sh report monthly
+bash deploy/monitor.sh rollout /srv/releases/candidate
+bash deploy/monitor.sh remediate inspection
 bash deploy/monitor.sh logs <服务名>    # 跟踪日志
 bash deploy/monitor.sh all              # 一键运维
 ```

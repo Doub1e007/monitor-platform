@@ -1,0 +1,37 @@
+services:
+  alloy:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: ['run','--storage.path=/positions/alloy','--disable-reporting','/etc/monitor-alloy']
+    environment:
+      LOKI_PUSH_URL: https://${LOKI_PUSH_HOST:?Set the authenticated Loki host and optional port}/loki/api/v1/push
+      LOKI_TOKEN_FILE: /run/secrets/loki-token
+      LOG_HOSTNAME: ${LOG_HOSTNAME:?Use the inventory hostname}
+      LOG_ENV: ${LOG_ENV:?Use the inventory environment}
+      LOG_TEAM: ${LOG_TEAM:?Use the inventory team}
+      LOG_PROJECT: ${LOG_PROJECT:?Use the inventory project}
+      LOG_REGION: ${LOG_REGION:-default}
+    volumes:
+      - ../alloy/config.alloy:/etc/monitor-alloy/config.alloy:ro
+      - ../alloy/docker.alloy:/etc/monitor-alloy/docker.alloy:ro
+      - ./extra.alloy:/etc/monitor-alloy/extra.alloy:ro
+      - ${LOKI_TOKEN_FILE:?Provide token file}:/run/secrets/loki-token:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log:/host-logs:ro
+      - /var/log/nginx:/var/log/nginx:ro
+      - ${APP_LOG_DIR:?Set the application log directory}:/app-logs:ro
+      - agent-positions:/positions
+  log-heartbeat:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    command:
+      - python3
+      - -u
+      - -c
+      - |
+        import time
+        while True:
+            print('monitor-canary-agent')
+            time.sleep(30)
+volumes:
+  agent-positions:

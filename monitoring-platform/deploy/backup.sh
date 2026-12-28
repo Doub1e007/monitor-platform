@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
     --restore) RESTORE=1 ;;
     -h|--help)
       echo "用法: bash deploy/backup.sh [--restore]"
-      echo "  --restore : 从最新备份恢复到 \$RESTORE_DIR（默认 \$PROJECT_ROOT）"
+      echo "  --restore : 恢复最新备份到显式指定的全新 RESTORE_DIR"
       exit 0
       ;;
     -*) die "未知参数: $1" ;;
@@ -69,18 +69,20 @@ BACKUP_ITEMS=(
   "$PROJECT_ROOT/grafana/dashboards"
   "$PROJECT_ROOT/loki"
   "$PROJECT_ROOT/promtail"
+  "$PROJECT_ROOT/alloy"
   "$PROJECT_ROOT/nginx"
   "$PROJECT_ROOT/blackbox"
   "$PROJECT_ROOT/webhook"
   "$PROJECT_ROOT/deploy"
   "$PROJECT_ROOT/inspection"
   "$PROJECT_ROOT/agent"
+  "$PROJECT_ROOT/standby"
 )
 
 # 恢复模式
 if [ "$RESTORE" = "1" ]; then
   log_step "[1/1] 恢复最新备份"
-  RESTORE_DIR="${RESTORE_DIR:-$PROJECT_ROOT}"
+  [[ -n "${RESTORE_DIR:-}" && ! -e "$RESTORE_DIR" && ! -L "$RESTORE_DIR" ]] || die "请指定不存在的 RESTORE_DIR，禁止覆盖现有目录"
   LATEST="$(ls -1t "$BACKUP_DIR"/monitoring-config.*.tar.gz 2>/dev/null | head -1 || true)"
   if [ -z "$LATEST" ]; then
     die "备份目录中未找到备份文件: $BACKUP_DIR"
@@ -89,12 +91,14 @@ if [ "$RESTORE" = "1" ]; then
   if [ -f "$LATEST.sha256" ]; then
     (cd "$BACKUP_DIR" && sha256sum -c "$(basename "$LATEST").sha256") || die "备份 SHA-256 不一致"
   else
-    log_warn "旧备份缺少 SHA-256 文件，仅验证归档结构"
+    die "缺少配套 SHA-256 文件，请先核验备份来源和完整性"
   fi
   tar -tzf "$LATEST" docker-compose.yml prometheus/inventory.json >/dev/null || die "备份损坏或不完整"
   log_info "恢复到目录: $RESTORE_DIR"
-  mkdir -p "$RESTORE_DIR"
-  if tar -xzf "$LATEST" -C "$RESTORE_DIR" 2>&1 | tee -a "$LOG_FILE"; then
+  mkdir -p "$(dirname "$RESTORE_DIR")"
+  mkdir "$RESTORE_DIR" || die "恢复目标已被使用"
+  if tar -xzpf "$LATEST" -C "$RESTORE_DIR" 2>&1 | tee -a "$LOG_FILE"; then
+    if [[ -f "$RESTORE_DIR/.env" ]]; then chmod 600 "$RESTORE_DIR/.env"; fi
     log_info "恢复完成 ✔"
     exit 0
   else
@@ -163,7 +167,7 @@ fi
 log_step "[2/4] 打包配置"
 
 # 以相对路径打包，便于恢复时目录清晰
-if ! (cd "$PROJECT_ROOT" && tar --exclude='prometheus/textfile/backup.prom*' --exclude='__pycache__' -czf "$BACKUP_FILE.part" "${EXIST_ITEMS[@]#"$PROJECT_ROOT"/}" 2>&1 | tee -a "$LOG_FILE"); then
+if ! (cd "$PROJECT_ROOT" && tar --exclude='prometheus/textfile/backup.prom*' --exclude='prometheus/textfile/inspection.prom*' --exclude='__pycache__' -czf "$BACKUP_FILE.part" "${EXIST_ITEMS[@]#"$PROJECT_ROOT"/}" 2>&1 | tee -a "$LOG_FILE"); then
   die "打包失败"
 fi
 
@@ -171,7 +175,7 @@ SIZE="$(du -h "$BACKUP_FILE.part" | awk '{print $1}')"
 
 # 校验包完整性
 log_step "[3/4] 校验备份完整性"
-if tar -tzf "$BACKUP_FILE.part" docker-compose.yml prometheus/inventory.json webhook/server.py webhook/notify.py webhook/canary.py deploy/deploy.sh inspection/main.py blackbox/config.yml >/dev/null 2>&1; then
+if tar -tzf "$BACKUP_FILE.part" docker-compose.yml prometheus/inventory.json webhook/server.py webhook/notify.py webhook/canary.py webhook/duty.py webhook/ops.py webhook/ui/index.html deploy/deploy.sh deploy/preflight.py inspection/main.py inspection/period.py alloy/config.alloy alloy/docker.alloy blackbox/config.yml >/dev/null 2>&1; then
   DIGEST=$(sha256sum "$BACKUP_FILE.part" | awk '{print $1}')
   printf '%s  %s\n' "$DIGEST" "$(basename "$BACKUP_FILE")" > "$BACKUP_FILE.sha256.part"
   mv -f "$BACKUP_FILE.sha256.part" "$BACKUP_FILE.sha256"

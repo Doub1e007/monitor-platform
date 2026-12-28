@@ -4,6 +4,11 @@ monitoring-platform/logs/
 monitoring-platform/backups/
 monitoring-platform/reports/
 monitoring-platform/prometheus/textfile/backup.prom*
+monitoring-platform/prometheus/textfile/inspection.prom*
+monitoring-platform/**/.env
+monitoring-platform/**/*.db*
+monitoring-platform/.releases/
+monitoring-platform/secrets/
 __pycache__/
 *.tar.gz
 

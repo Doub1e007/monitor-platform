@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>值班台 · 运维监控</title>
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="stylesheet" href="/ops.css">
+  <script defer src="/ops.js"></script>
+</head>
+<body>
+  <main id="signIn">
+    <div class="intro">
+      <div class="brand"><i></i> 运维监控</div>
+      <h1>值班工作台</h1>
+      <p>查看告警、接手事件，追踪每一次处理与恢复。</p>
+      <svg viewBox="0 0 400 96" aria-hidden="true"><path d="M0 54H105l15 -16 21 40 25 -72 26 83 18 -48 12 13H400"/></svg>
+    </div>
+    <form id="login">
+      <h2>使用 Grafana 账号登录</h2>
+      <label>用户名<input name="username" autocomplete="username" required maxlength="100"></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="500"></label>
+      <button class="primary">登录值班台</button>
+      <p class="muted">请在本机、SSH 隧道或 HTTPS 下使用。</p>
+    </form>
+  </main>
+  <div id="desk" hidden>
+    <header><div class="wrap top">
+      <div class="brand"><i></i> 运维监控</div>
+      <nav aria-label="工作区">
+        <button data-page="events">值班台</button><button data-page="assets">资产与依赖</button>
+        <button data-page="reports">巡检报告</button><button data-page="audit" id="auditTab">操作审计</button>
+      </nav>
+      <span id="account"></span><button id="logout">退出</button>
+    </div></header>
+    <main class="wrap">
+      <div class="heading"><h1 id="title">值班总览</h1><span class="muted" id="updated"></span><button id="refresh">刷新</button></div>
+      <p id="demo" hidden>当前为演示模式，事件会记录，但不会通知真实值班人。</p>
+      <section id="events">
+        <div class="tiles" id="tiles"></div>
+        <div class="grid">
+          <article><div class="sectionTitle"><h2>告警事件</h2><button id="clear">全部事件</button></div>
+            <form id="filter"><input type="search" aria-label="搜索告警" placeholder="搜索事件、主机、团队或接手人" maxlength="80"><button>搜索</button></form>
+            <div id="queue"></div><footer><button id="previous">上一页</button><span id="page"></span><button id="next">下一页</button></footer>
+          </article>
+          <aside><article><h2>当前值班</h2><div id="shifts"></div></article>
+          <article><h2>巡检与备份</h2><div id="health"></div></article></aside>
+        </div>
+      </section>
+      <section id="assets" hidden></section><section id="reports" hidden></section><section id="audit" hidden></section>
+    </main>
+  </div>
+  <dialog id="drawer"><div class="sectionTitle"><h2 id="drawerTitle"></h2><button id="close" aria-label="关闭">关闭</button></div><div id="details"></div></dialog>
+  <div id="notice" role="alert" hidden></div>
+</body>
+</html>

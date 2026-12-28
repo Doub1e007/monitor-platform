@@ -11,7 +11,7 @@ class ReadinessTest(unittest.TestCase):
         inventory = ('inventory', 'node-exporter:9100')
         business = ('business-http', 'http://demo/')
         targets = {('prometheus', 'localhost:9090'): 1, inventory: 1, business: 1, ('node-exporter', 'demo:9100'): 1}
-        targets.update({('platform', name): 1 for name in ['alertmanager:9093', 'loki:3100', 'grafana:3000', 'promtail:9080', 'webhook-receiver:5001']})
+        targets.update({('platform', name): 1 for name in ['alertmanager:9093', 'loki:3100', 'grafana:3000', 'alloy:9080', 'webhook-receiver:5001']})
         hosts = [{'node': 'demo:9100'}]
         recent = {('platform', 'webhook-receiver:5001'): 20}
         with patch('readiness.query', side_effect=[targets, {business: 1}, {inventory: 1}, recent, recent]):

@@ -66,7 +66,7 @@ groups:
           summary: '{{ $labels.instance }} 告警投递失败'
 
       - alert: LogEntriesDropped
-        expr: increase(promtail_dropped_entries_total[5m]) > 0 or increase(loki_discarded_samples_total[5m]) > 0
+        expr: increase(loki_write_dropped_entries_total[5m]) > 0 or increase(loki_discarded_samples_total[5m]) > 0
         labels:
           severity: warning
         annotations:

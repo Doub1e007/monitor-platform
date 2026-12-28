@@ -37,13 +37,14 @@ export HEALTH_URLS=(
   "node-exporter|http://127.0.0.1:9100/metrics"
   "cadvisor|http://127.0.0.1:8080/metrics"
   "loki|http://127.0.0.1:3100/ready"
-  "promtail|http://127.0.0.1:9080/ready"
+  "alloy|http://127.0.0.1:9080/-/ready"
   "nginx|http://127.0.0.1:8081/"
   "webhook-receiver|http://127.0.0.1:5001/"
+  "ops-console|http://127.0.0.1:8090/health"
 )
 
 # 关键服务清单（start/stop/health 默认只针对核心监控组件）
-export CORE_SERVICES=(prometheus alertmanager grafana node-exporter cadvisor loki promtail webhook-receiver blackbox)
+export CORE_SERVICES=(prometheus alertmanager grafana node-exporter cadvisor loki alloy nginx webhook-receiver blackbox ops-console)
 
 # 容错开关：非零则检查不通过即终止，默认关（继续执行并汇总报告）
 export STRICT_MODE="${STRICT_MODE:-0}"
@@ -71,7 +72,7 @@ init_log() {
   # 初始化日志目录与当前日志文件
   mkdir -p "$LOG_DIR" || { echo "[FATAL] 无法创建日志目录: $LOG_DIR" >&2; exit 1; }
   LOG_FILE="$LOG_DIR/$(basename "${BASH_SOURCE[1]:-$0}" .sh).$(date +%Y%m%d).log"
-  : > "$LOG_FILE"   # 每次运行清空当日日志，避免无限增长（可按需改为追加）
+  : >> "$LOG_FILE"
 }
 
 log() {
@@ -188,5 +189,14 @@ detect_compose_cmd() {
     echo "docker-compose"
   else
     echo ""
+  fi
+}
+
+validate_release() {
+  local mode
+  mode=$(cd "$PROJECT_ROOT" && $COMPOSE_CMD config --format json | python3 -B deploy/preflight.py) || die "上线检查失败，请先修正配置"
+  if [[ "$mode" == production ]]; then
+    export STRICT_MODE=1 DEPLOY_ENV=production
+    log_info "生产配置检查通过，强制严格验收"
   fi
 }

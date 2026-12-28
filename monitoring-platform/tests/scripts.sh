@@ -4,11 +4,16 @@ cd "$(dirname "$0")/.."
 unset PROJECT_ROOT BACKUP_DIR LOG_DIR LOCK_DIR SCRIPT_DIR BACKUP_DISABLE_REMOTE BACKUP_REMOTE_DIR BACKUP_REMOTE_HOST
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
-cp -R deploy inspection agent prometheus grafana webhook nginx blackbox promtail loki alertmanager docker-compose.yml .env.example "$workspace/"
+cp -R deploy inspection agent prometheus grafana webhook nginx blackbox promtail alloy standby loki alertmanager docker-compose.yml .env.example "$workspace/"
 cd "$workspace"
 find deploy agent -name '*.sh' -exec sed -i 's/\r$//' {} +
 rm -f prometheus/textfile/backup.prom
-docker() { return 0; }
+docker() {
+  if [[ "$*" == 'compose config --format json' ]]; then
+    echo '{"services":{"webhook-receiver":{"environment":{"DEPLOY_ENV":"demo"}}}}'
+  fi
+  return 0
+}
 curl() { [[ "$*" != *9090* ]]; }
 sleep() { :; }
 export -f docker curl sleep
@@ -48,6 +53,8 @@ for file in docker-compose.yml deploy/deploy.sh webhook/server.py inspection/mai
   cmp "$file" "restored/$file"
 done
 test ! -e restored/prometheus/textfile/backup.prom
+if BACKUP_DIR="$PWD/remote" RESTORE_DIR="$PWD/restored" backup --restore; then exit 1; fi
+if BACKUP_DIR="$PWD/remote" backup --restore; then exit 1; fi
 for digest in remote/*.sha256; do echo invalid > "$digest"; done
 if BACKUP_DIR="$PWD/remote" RESTORE_DIR="$PWD/damaged" backup --restore; then exit 1; fi
 test ! -e damaged/docker-compose.yml

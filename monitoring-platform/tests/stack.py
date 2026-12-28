@@ -16,10 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def prepare(folder):
-    for name in ('nginx', 'blackbox', 'webhook', 'loki', 'promtail', 'prometheus'):
+    for name in ('nginx', 'blackbox', 'webhook', 'loki', 'alloy', 'prometheus'):
         shutil.copytree(ROOT / name, folder / name)
     config = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf8'))
-    services = {name: config['services'][name] for name in ('nginx', 'prometheus', 'blackbox', 'webhook-receiver', 'loki', 'promtail')}
+    services = {name: config['services'][name] for name in ('nginx', 'prometheus', 'blackbox', 'webhook-receiver', 'loki', 'alloy')}
     for service in services.values():
         service.pop('container_name', None)
         service.pop('networks')
@@ -34,11 +34,14 @@ def prepare(folder):
     gateway['environment'] = {'LOG_CANARY': '1', 'NOTIFY_MODE': 'demo'}
     gateway['volumes'].append('test-logs:/signals')
     gateway['command'] = ['sh', '-c', 'python3 -u /app/server.py | while read -r line; do echo "$$line"; if ! test -f /signals/pause; then echo "$$line" >> /signals/stdout; fi; done']
-    path = folder / 'promtail/config.yml'
-    tail = yaml.safe_load(path.read_text(encoding='utf8'))
-    tail['scrape_configs'][0] = {'job_name': 'stdout', 'static_configs': [{'targets': ['localhost'], 'labels': {
-        'job': 'docker', 'compose_service': 'webhook-receiver', '__path__': '/var/log/nginx/stdout'}}]}
-    path.write_text(yaml.safe_dump(tail), encoding='utf8')
+    (folder / 'alloy/docker.alloy').write_text('''loki.source.file "stdout" {
+        targets = [{__path__ = "/var/log/nginx/stdout", job = "docker", compose_service = "webhook-receiver"}]
+        file_match {
+            enabled = true
+            sync_period = "3s"
+        }
+        forward_to = [loki.write.default.receiver]
+    }\n''', encoding='utf8')
     path = folder / 'prometheus/prometheus.yml'
     prom = yaml.safe_load(path.read_text(encoding='utf8'))
     prom['global'].update(scrape_interval='3s', scrape_timeout='2s', evaluation_interval='3s')
@@ -68,7 +71,7 @@ def test(folder):
             except OSError:
                 pass
             time.sleep(2)
-        raise AssertionError(expression + ' timeout')
+        raise AssertionError(expression + ' timeout: ' + str(locals().get('values')))
 
     def change(directive):
         path.write_text(original.replace('location / {', 'location / { ' + directive), encoding='utf8')

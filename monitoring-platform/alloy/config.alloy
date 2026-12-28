@@ -1,0 +1,43 @@
+loki.write "default" {
+  endpoint {
+    url               = sys.env("LOKI_PUSH_URL")
+    bearer_token_file = sys.env("LOKI_TOKEN_FILE")
+  }
+  external_labels = {
+    hostname = sys.env("LOG_HOSTNAME"),
+    env      = sys.env("LOG_ENV"),
+    team     = sys.env("LOG_TEAM"),
+    project  = sys.env("LOG_PROJECT"),
+    region   = sys.env("LOG_REGION"),
+  }
+}
+
+loki.source.file "nginx" {
+  targets = [
+    {__path__ = "/var/log/nginx/access.log", job = "nginx", logtype = "access"},
+    {__path__ = "/var/log/nginx/error.log", job = "nginx", logtype = "error"},
+  ]
+  file_match {
+    enabled     = true
+    sync_period = "5s"
+  }
+  legacy_positions_file = "/positions/positions.yaml"
+  forward_to            = [loki.process.nginx.receiver]
+}
+
+loki.process "nginx" {
+  stage.drop {
+    expression = `^\s*$`
+  }
+  stage.match {
+    selector = `{logtype="access"}`
+    stage.json {
+      expressions = {time_local = "time_local"}
+    }
+    stage.timestamp {
+      source = "time_local"
+      format = "02/Jan/2006:15:04:05 -0700"
+    }
+  }
+  forward_to = [loki.write.default.receiver]
+}

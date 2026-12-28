@@ -36,9 +36,12 @@ usage() {
 
 子命令:
   check                环境检查
-  inventory [--check]  同步或检查主机清单
+  inventory [--check | --change FILE [--apply]]  同步、检查或审核资产变更
   inspect [--notify] [--strict]  生成每日运维报告，可选推送摘要
+  report weekly|monthly [--as-of DATE] [--notify]  汇总前一完整周或月
   deploy               自动部署（检查→拉镜像→启动→健康检查）
+  rollout DIR [--apply]  兼容版本发布，默认仅预检
+  remediate inspection|backup [--apply --reason 原因]  仅处理正在触发的任务告警
   start [服务名...]    启动服务（默认核心服务；--all 全部）
   stop [服务名...]     停止服务（默认核心服务；--all 全部）
   restart [服务名...]  重启服务（默认核心服务）
@@ -69,11 +72,16 @@ CMD="${1:-}"
 shift || true
 
 case "$CMD" in
+  report)
+    acquire_lock report
+    python3 -B "$PROJECT_ROOT/inspection/period.py" "$@"
+    ;;
   inspect)
     acquire_lock "inspection"
     python3 -B "$PROJECT_ROOT/inspection/main.py" "$@"
     ;;
   inventory)
+    acquire_lock inventory
     python3 "$SCRIPT_DIR/inventory.py" "$@"
     ;;
   check)
@@ -81,6 +89,14 @@ case "$CMD" in
     ;;
   deploy)
     bash "$SCRIPT_DIR/deploy.sh" "$@"
+    ;;
+  rollout)
+    acquire_lock rollout
+    python3 -B "$SCRIPT_DIR/rollout.py" "$@"
+    ;;
+  remediate)
+    acquire_lock remediation
+    python3 -B "$SCRIPT_DIR/remediate.py" "$@"
     ;;
   start)
     bash "$SCRIPT_DIR/start.sh" "$@"
@@ -131,7 +147,7 @@ case "$CMD" in
     require_compose
     COMPOSE_CMD="$(detect_compose_cmd)"
     SVC="${1:-}"
-    [ -n "$SVC" ] || die "用法: bash deploy/monitor.sh logs <服务名>（如 loki promtail grafana）"
+    [ -n "$SVC" ] || die "用法: bash deploy/monitor.sh logs <服务名>（如 loki alloy grafana）"
     # shellcheck disable=SC2086
     (cd "$PROJECT_ROOT" && $COMPOSE_CMD logs --tail=100 -f "$SVC" 2>&1 | tee -a "$LOG_FILE")
     ;;

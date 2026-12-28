@@ -1,0 +1,27 @@
+loki.source.file "system" {
+  targets = [
+    {__path__ = "/host-logs/syslog", job = "system"},
+    {__path__ = "/host-logs/messages", job = "system"},
+  ]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.source.file "apps" {
+  targets = [{__path__ = "/app-logs/*.log", job = "application"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.process.apps.receiver]
+}
+
+loki.process "apps" {
+  stage.multiline {
+    firstline     = `^(\d{4}-\d\d-\d\d|\[\d{4}-\d\d-\d\d|Traceback \(most recent call last\):)`
+    max_wait_time = "3s"
+    max_lines     = 256
+  }
+  forward_to = [loki.write.default.receiver]
+}

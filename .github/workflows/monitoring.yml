@@ -1,0 +1,67 @@
+name: Monitoring checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: monitoring-platform
+    shell: bash
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests and deployment scripts
+        run: |
+          python3 -B deploy/inventory.py --check
+          python3 -B -m unittest discover -s deploy -b
+          python3 -B -m unittest discover -s inspection -b
+          docker pull prom/alertmanager:v0.27.0
+          helper=$(docker create prom/alertmanager:v0.27.0)
+          trap 'docker rm "$helper"' EXIT
+          docker cp "$helper:/bin/alertmanager" "$RUNNER_TEMP/alertmanager"
+          ALERTMANAGER_BIN="$RUNNER_TEMP/alertmanager" python3 -B -m unittest discover -s webhook -b
+          bash tests/scripts.sh
+          node --check webhook/ui/ops.js
+      - name: Configuration and alert rules
+        run: |
+          docker compose --env-file .env.example config -q
+          AGENT_IP=192.0.2.10 LOKI_PUSH_HOST=logs.example.invalid LOKI_TOKEN_FILE=/tmp/test-token LOG_HOSTNAME=test LOG_ENV=test LOG_TEAM=ops LOG_PROJECT=test APP_LOG_DIR=/tmp docker compose -f agent/docker-compose.yml -f agent/logs.compose.yml config -q
+          docker run --rm --network none --entrypoint /bin/promtool -v "$PWD/prometheus:/etc/prometheus:ro" prom/prometheus:v2.53.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm --network none --entrypoint /bin/promtool -v "$PWD/prometheus:/etc/prometheus:ro" prom/prometheus:v2.53.1 test rules /etc/prometheus/rules/tests/{container_alerts,operations,reliability}_test.yml
+          docker run --rm --network none --entrypoint /bin/amtool -v "$PWD/alertmanager:/etc/alertmanager:ro" prom/alertmanager:v0.27.0 check-config /etc/alertmanager/alertmanager.yml
+          docker run --rm --network none -v "$PWD/alloy:/etc/alloy:ro" -e LOKI_PUSH_URL=http://loki:3100/loki/api/v1/push grafana/alloy:v1.23.0 validate /etc/alloy
+  drill:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [stack, observer, recovery, rollout, console, log_agent]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Isolated test dependencies
+        run: |
+          python3 -m pip install 'PyYAML==6.0.2'
+          docker pull python:3.12-alpine
+      - name: Browser checks
+        if: matrix.scenario == 'console'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --no-audit --no-fund playwright@1.55.0
+          "$RUNNER_TEMP/ui/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/ui/node_modules" >> "$GITHUB_ENV"
+          echo 'OPS_BROWSER_TEST=1' >> "$GITHUB_ENV"
+      - name: Exercise ${{ matrix.scenario }}
+        run: python3 -B "tests/${{ matrix.scenario }}.py"

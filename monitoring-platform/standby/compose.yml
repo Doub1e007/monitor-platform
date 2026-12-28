@@ -1,0 +1,39 @@
+name: monitoring-observer
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.1
+    restart: unless-stopped
+    ports: ['127.0.0.1:19090:9090']
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/observer.yml:ro
+      - ${OBSERVER_TARGETS:?Provide observer target directory}:/etc/prometheus/watch:ro
+      - metrics:/prometheus
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
+    volumes: ['../blackbox/config.yml:/etc/blackbox_exporter/config.yml:ro']
+    command: ['--config.file=/etc/blackbox_exporter/config.yml']
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    restart: unless-stopped
+    command: ['--config.file=/etc/alertmanager/alertmanager.yml','--storage.path=/alertmanager','--cluster.listen-address=']
+    volumes:
+      - ../alertmanager:/etc/alertmanager:ro
+      - alerts:/alertmanager
+  webhook-receiver:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    working_dir: /state
+    command: ['python3','-Bu','/app/server.py']
+    volumes: ['../webhook:/app:ro','events:/state']
+    environment:
+      DEPLOY_ENV: production
+      NOTIFY_MODE: production
+      NOTIFY_ROUTES: ${OBSERVER_ROUTES:?Separate duty routes required}
+      DASHBOARD_URL: ${OBSERVER_URL:?Observer URL required}
+      RUNBOOK_URL: ${RUNBOOK_URL:?Runbook URL required}
+volumes:
+  metrics:
+  alerts:
+  events:

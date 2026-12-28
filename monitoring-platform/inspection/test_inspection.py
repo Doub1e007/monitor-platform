@@ -16,6 +16,10 @@ HOSTS = [dict(hostname=name, env='prod', team='ops', project='mall', node=name +
 
 
 def sample_query(source, expression, timestamp):
+    if 'inventory_business_expected' in expression:
+        return [({'address': 'http://nginx/'}, 1)]
+    if 'probe_success' in expression and '[' in expression:
+        return [({'instance': 'http://nginx/'}, [(index*15, '1') for index in range(5760)])]
     if 'probe_success' in expression:
         return [({'instance': 'http://nginx/'}, 1)]
     if 'log_canary' in expression:
@@ -30,7 +34,7 @@ def sample_query(source, expression, timestamp):
         samples = [({'job': job, 'hostname': host['hostname'], 'instance': host[key]}, 1)
                    for host in HOSTS for job, key in [('node-exporter', 'node'), ('cadvisor', 'cadvisor')]]
         samples.extend(({'job': 'platform', 'instance': endpoint}, 1) for endpoint in
-                       ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'promtail:9080', 'webhook-receiver:5001'])
+                       ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'alloy:9080', 'webhook-receiver:5001'])
         return samples + [({'job': 'inventory', 'instance': 'node-exporter:9100'}, 1),
                           ({'job': 'prometheus', 'instance': 'localhost:9090'}, 1)]
     if expression == collect.QUERIES['heartbeat']:
@@ -46,6 +50,21 @@ def sample_query(source, expression, timestamp):
 
 
 class InspectionTest(unittest.TestCase):
+    def test_metrics_separate_execution_from_findings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'inspection.prom'
+            with patch('main.main', return_value=1):
+                self.assertEqual(main.monitored_main(path), 1)
+            first = dict(line.split() for line in path.read_text().splitlines())
+            self.assertEqual(first['inspection_execution_success'], '1')
+            self.assertEqual(first['inspection_exit_code'], '1')
+            with patch('main.main', side_effect=TimeoutError()), self.assertRaises(TimeoutError):
+                main.monitored_main(path)
+            second = dict(line.split() for line in path.read_text().splitlines())
+            self.assertEqual(second['inspection_execution_success'], '0')
+            self.assertEqual(second['inspection_running'], '0')
+            self.assertEqual(first['inspection_last_success_timestamp_seconds'], second['inspection_last_success_timestamp_seconds'])
+
     @patch('collect.request', return_value=[{'labels': {'alertname': 'BusinessUnavailable'}}])
     def test_operations(self, request):
         def failure(source, expression, timestamp):
@@ -55,7 +74,8 @@ class InspectionTest(unittest.TestCase):
             if 'log_canary' in expression:
                 return [({'source': 'nginx'}, 10), ({'source': 'docker'}, 210)]
             if 'probe_success' in expression:
-                return [({'instance': 'http://nginx/'}, 0.985 if 'avg_over_time' in expression else 0)]
+                samples = [(index*15, int(index >= 3)) for index in range(200)]
+                return [({'instance': 'http://nginx/'}, samples if '[' in expression else 0)]
             return sample_query(source, expression, timestamp)
 
         with tempfile.TemporaryDirectory() as folder, patch('collect.query', side_effect=failure):
@@ -66,6 +86,17 @@ class InspectionTest(unittest.TestCase):
         for section in ('日志链路', '业务探测', '异地备份', '告警明细'):
             self.assertEqual(issues.count(section), 1)
         self.assertNotIn('当前告警', issues)
+
+    def test_missing_time_not_counted_as_available(self):
+        result = collect.availability([(index*15, '1') for index in range(4320)], 86400)
+        self.assertEqual(result['coverage'], .75)
+        self.assertEqual(result['unknown_seconds'], 21600)
+        self.assertEqual(result['availability'], 1)
+        self.assertIsNone(collect.availability([], 86400)['availability'])
+        self.assertEqual(collect.availability([(15, 0), (30, 0), (120, 0)], 86400)['longest_failure_seconds'], 30)
+        collision = collect.availability([(15, 0), (15, 1), (30, 1)], 45)
+        self.assertEqual(collision['unknown_seconds'], 15)
+        self.assertEqual(collision['availability'], .5)
 
     def test_previous_calendar_day(self):
         day, end, duration = collect.yesterday(NOW)

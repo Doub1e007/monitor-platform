@@ -26,7 +26,7 @@ python3 -B inspection/main.py --output /var/lib/monitoring/reports
 - CPU 为最近 5 分钟平均，磁盘按挂载点取最高值；
 - 容器服务按 `inventory.json` 的预期服务名判断，副本数不参与健康结论；
 - 日志查询依赖 Loki 标签和 Nginx JSON 日志格式；
-- 业务探测展示当前可用性和昨日采样可用率；无历史样本时为未知；
+- 业务探测展示当前状态、昨日采样可用率、覆盖率、未知时长、估算故障时长和最长连续失败。每 15 秒预期一次；普通自然日共 5760 次，按实际自然日长度处理夏令时。若只收到 4320 条且全部成功，则采样可用率 100%、覆盖率 75%、未知 6 小时，不能判定 99.9% 达标；
 - 日志来源分别检查 Nginx 与 Docker 心跳；通知网关处于演示模式会提示异常；
 - 本地备份检查最近 26 小时内的压缩包及必要文件；启用异地备份后另查远端同步状态和上次成功时间。
 
@@ -62,6 +62,17 @@ bash deploy/monitor.sh inspect --notify
 | `2` | 存在未知数据、接口不可用、配置缺失或通知失败 |
 
 每日发送建议使用默认模式，避免服务器短时不可达导致日报根本不发送；生产发布或值班检查可使用 `--strict`。
+
+## 任务监控与周期报告
+
+`prometheus/textfile/inspection.prom` 在执行前后原子更新。`InspectionMissing` 表示无记录或超过 26 小时没运行，`InspectionTimeout` 表示执行超过 15 分钟；`InspectionFailed`、`InspectionNotifyFailed` 和 `InspectionDataIncomplete` 分别检查执行、投递和数据完整性。执行完成不等于所有检查通过，通知未启用的值是 `-1`。任务异常中止不会清除上次成功时间。
+
+```bash
+bash deploy/monitor.sh report weekly
+bash deploy/monitor.sh report monthly --as-of 2026-12-01
+```
+
+按照服务器日历汇总前一个完整自然周（周一开始）或月。示例月报统计 2026 年 11 月，读取 11 月 2 日到 12 月 1 日生成的日报，以 `day` 复核统计日期。输出以周期起始日命名的 HTML、JSON；可加 `--notify`。缺失、损坏和采样不足都会显式提示，退出码 2。可用率按样本总量加权，不平均各天百分比。容量趋势只比较同一主机、指标、挂载点的巡检快照，不能代替全天峰值。设置 `inspection/daily.cron` 前请确认工作目录和时区，至少保留 32 天日报。若更改抓取间隔，同步修改统计、告警和看板中的 15 秒假设。
 
 ## 本地测试
 

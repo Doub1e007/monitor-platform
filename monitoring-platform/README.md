@@ -17,7 +17,7 @@ chmod 600 .env
 STRICT_MODE=1 bash deploy/deploy.sh
 ```
 
-脚本执行环境预检、生成采集清单、校验编排、拉取镜像并启动服务，最后检查就绪接口和实际指标。严格模式还检查业务探测与两路日志心跳。若失败，先根据报错定位组件，不要把 `running` 当作验收成功。
+脚本校验编排、检查主机环境与采集清单、拉取镜像并启动服务，最后检查就绪接口和实际指标。演示环境自动生成目标；生产环境须先运行 `bash deploy/monitor.sh inventory` 并审核差异，然后设置 `DEPLOY_ENV=production`，按[发布门禁](docs/RELIABILITY.md)配置真实业务、通知和备份。不要把 `running` 当作验收成功。
 
 ## 2. 验收
 
@@ -29,7 +29,8 @@ curl -fsS http://127.0.0.1:5001/heartbeat
 
 | 检查项 | 通过标准 | 不通过时先看 |
 | --- | --- | --- |
-| 服务和目标 | 10 个服务运行，`health --all` 返回 0 | `docker compose logs --tail=100 服务名`，再查 Prometheus 的 Targets |
+| 服务和目标 | 11 个服务运行，`health --all` 返回 0 | `docker compose logs --tail=100 服务名`，再查 Prometheus 的 Targets |
+| 值班台 | `curl -f http://127.0.0.1:8090/health` 成功并能用授权账号登录 | 核对通知状态卷、Grafana 组织和账号角色 |
 | 告警心跳 | `/heartbeat` 返回 200 | 首次启动等下一轮 Watchdog；持续 503 时查 Prometheus、Alertmanager 和网关 |
 | 业务入口 | Prometheus 查询 `probe_success{job="business-http"}`，每个预期入口为 1 | 对照 `probe_http_status_code`、模块正则和 DNS |
 | 日志链路 | `time() - log_canary_last_success_seconds` 返回 nginx、docker 两路，均不超过 120 秒 | 分别检查文件挂载、Docker 服务发现和 Loki 写入 |
@@ -39,7 +40,7 @@ curl -fsS http://127.0.0.1:5001/heartbeat
 
 ## 3. 服务入口
 
-下表使用宿主机端口。仅限本机的接口不能直接从远端访问。其余端口应按[网络规划](docs/ENVIRONMENT.md)限制来源。
+下表为中心机本地入口，默认全部绑定 `127.0.0.1`。远端使用隧道或受控反向代理，见[网络规划](docs/ENVIRONMENT.md)。
 
 | 服务 | 端口与路径 | 用途 |
 | --- | --- | --- |
@@ -49,7 +50,8 @@ curl -fsS http://127.0.0.1:5001/heartbeat
 | Node Exporter | `9100/metrics` | 主机及清单指标 |
 | cAdvisor | `8080/metrics` | 容器指标 |
 | Loki | `3100/ready` | 日志存储就绪状态 |
-| Promtail | `9080/targets` | 日志采集目标 |
+| Alloy | `9080/-/ready` | 日志采集器就绪；写入还要看心跳 |
+| 值班台 | `8090/` | [事件、资产、报告与审计](docs/DESK.md) |
 | 示例 Nginx | `8081/` | 默认业务探测和文件日志来源 |
 | 通知网关 | `127.0.0.1:5001/heartbeat` | Watchdog 链路，非企业通知送达凭证 |
 | Blackbox Exporter | `127.0.0.1:9115/metrics` | HTTP/HTTPS 探测器自身指标 |
@@ -62,6 +64,6 @@ docker compose exec prometheus promtool check config /etc/prometheus/prometheus.
 docker compose exec alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
 ```
 
-- 修改主机清单后执行 `bash deploy/monitor.sh inventory`；修改业务目标后等待文件发现刷新。主配置和规则需校验后重载，例如 `curl -fsS -X POST http://127.0.0.1:9090/-/reload`。核对 Targets 和 Rules，不要只检查命令退出码。
+- 修改主机、业务或中间件目标后执行 `bash deploy/monitor.sh inventory` 并审核基线变化，等待文件发现刷新。主配置和规则需校验后重载，例如 `curl -fsS -X POST http://127.0.0.1:9090/-/reload`。核对 Targets 和 Rules，不要只检查命令退出码。
 - 默认指标保留 15 天、日志保留 14 天。`prometheus-data`、`loki-data`、`grafana-data` 保存历史和界面数据；`alertmanager-data`、`notification-state`、`promtail-positions` 分别保存告警状态、值班事件和采集位置。
 - `docker compose down` 保留命名卷，添加 `-v` 会删除卷。`bash deploy/backup.sh` 只备份配置和运行代码。上线前按[运维手册](docs/OPERATIONS.md)单独安排数据卷备份和恢复演练。

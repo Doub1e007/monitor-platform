@@ -22,7 +22,7 @@ def failures(hosts):
     targets = query('up')
     required = {('prometheus', 'localhost:9090'), ('inventory', 'node-exporter:9100')}
     required.update(('platform', endpoint) for endpoint in (
-        'alertmanager:9093', 'loki:3100', 'grafana:3000', 'promtail:9080', 'webhook-receiver:5001'))
+        'alertmanager:9093', 'loki:3100', 'grafana:3000', 'alloy:9080', 'webhook-receiver:5001'))
     for host in hosts:
         required.add(('node-exporter', host['node']))
         if 'cadvisor' in host:
@@ -44,6 +44,16 @@ def failures(hosts):
     if inventory.get(('inventory', 'node-exporter:9100')) != sum(1 + ('cadvisor' in host) for host in hosts):
         missing.append('清单指标缺失')
     if os.getenv('STRICT_MODE') == '1':
+        for host in hosts:
+            if host.get('logs') and not query('log_agent_recent{job="platform",hostname="' + host['hostname'] + '"} == 1'):
+                missing.append('远端日志缺失：' + host['hostname'])
+        if os.getenv('DEPLOY_ENV') == 'production':
+            for label, expr in [('出站通知', 'notification_demo_mode{job="platform"} == 0'),
+                                ('队列调度', 'time() - notification_scheduler_last_run_seconds{job="platform"} <= 120'),
+                                ('通知队列', 'notification_pending_deliveries{job="platform"} == 0'),
+                                ('告警心跳', 'time() - webhook_last_heartbeat_timestamp_seconds{job="platform"} < 180')]:
+                if not query(expr):
+                    missing.append(label + '未就绪')
         for source in ('nginx', 'docker'):
             recent = query(f'time() - log_canary_last_success_seconds{{job="platform",source="{source}"}} <= 120')
             if not recent:

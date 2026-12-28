@@ -2,6 +2,7 @@
   "uid":"business-http", "title":"业务入口可用性", "schemaVersion":39, "refresh":"30s",
   "time":{"from":"now-6h","to":"now"},
   "panels":[
+    {"id":6,"title":"探测数据覆盖率 · 最近 24 小时（15 秒间隔）","type":"stat","gridPos":{"x":0,"y":24,"w":24,"h":7},"datasource":{"uid":"prometheus"},"fieldConfig":{"defaults":{"unit":"percentunit"}},"targets":[{"refId":"A","instant":true,"expr":"clamp_max(sum by(instance) (count_over_time(probe_success{job=\"business-http\"}[24h])) / 5760, 1) or on(instance) (0 * max by(instance) (label_replace(inventory_business_expected{job=\"inventory\"}, \"instance\", \"$1\", \"address\", \"(.+)\")))","legendFormat":"{{instance}}"}]},
     {"id":1,"title":"探测成功率 · 最近 24 小时（已采样）","type":"stat","gridPos":{"x":0,"y":0,"w":12,"h":7},"datasource":{"uid":"prometheus"},"fieldConfig":{"defaults":{"unit":"percentunit"}},"targets":[{"refId":"A","instant":true,"expr":"avg_over_time(probe_success{job=\"business-http\"}[24h])","legendFormat":"{{service}} · {{instance}}"}]},
     {"id":2,"title":"证书剩余天数 · HTTPS","type":"stat","gridPos":{"x":12,"y":0,"w":12,"h":7},"datasource":{"uid":"prometheus"},"targets":[{"refId":"A","instant":true,"expr":"(probe_ssl_earliest_cert_expiry{job=\"business-http\"} - time()) / 86400","legendFormat":"{{instance}}"}]},
     {"id":3,"title":"响应时间（秒）","type":"timeseries","gridPos":{"x":0,"y":7,"w":12,"h":9},"datasource":{"uid":"prometheus"},"targets":[{"refId":"A","expr":"probe_duration_seconds{job=\"business-http\"}","legendFormat":"{{instance}}"}]},

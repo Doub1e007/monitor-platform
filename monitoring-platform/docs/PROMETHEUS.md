@@ -276,7 +276,7 @@ docker compose config -q && echo "compose config OK"
 
 ### 4.2 Web UI 验证（最常用）
 
-1. 浏览器打开 `http://<服务器IP>:9090/targets`
+1. 在中心机或通过本地端口转发打开 `http://127.0.0.1:9090/targets`
 2. 应看到 3 个 job、每个 job 至少 1 个 Target：
 
 | job | Target | 期望 State |
@@ -454,7 +454,7 @@ curl -s 'http://localhost:9090/api/v1/query?query=up' | jq '.data.result[] | {me
 curl -s 'http://localhost:9090/api/v1/rules' | jq '.data.groups[].name'
 
 # 5. Grafana 打开看板
-# http://<服务器IP>:3000  →  监控平台总览
+# http://127.0.0.1:3000  →  监控平台总览
 ```
 
 ---

@@ -79,3 +79,85 @@ class NotificationTest(unittest.TestCase):
         self.assertEqual(self.gateway.failed, 2)
         with self.assertRaises(ValueError):
             Gateway({}, self.path)
+
+    def test_fallback_recovery_and_no_duplicates(self):
+        alert = {'status': 'firing', 'labels': {'alertname': 'HostDown', 'severity': 'critical'}}
+        original = self.gateway.routes['default']
+        self.gateway.routes['default'] = {'url': self.sink + '/offline'}
+        self.post({'alerts': [alert]})
+        self.post({'alerts': [alert]})
+        self.assertEqual([item[0] for item in self.received], ['/offline'] * 3 + ['/escalation'])
+        self.assertEqual(self.gateway.pending, 0)
+        incident = self.received[-1][1]['id']
+        self.assertEqual(acknowledge(self.path, incident, 'ops', '排查网络中'), 1)
+        self.assertEqual(acknowledge(self.path, incident, 'second'), 0)
+        self.gateway.routes['default'] = original
+        alert['status'] = 'resolved'
+        self.post({'alerts': [alert]})
+        self.assertEqual([item[0] for item in self.received[-2:]], ['/default', '/escalation'])
+        self.assertEqual(acknowledge(self.path, incident), 0)
+
+    def test_slow_delivery_does_not_block_metrics(self):
+        started, release = threading.Event(), threading.Event()
+
+        def blocked(channel, event):
+            started.set()
+            return release.wait(5)
+
+        event = {'id': 'slow', 'status': 'firing', 'labels': {}, 'text': 'test'}
+        with patch('notify.send', side_effect=blocked):
+            job = threading.Thread(target=self.gateway.notify, args=(event,))
+            job.start()
+            try:
+                self.assertTrue(started.wait(2))
+                with urlopen(self.base + '/metrics', timeout=1) as response:
+                    self.assertIn(b'notification_pending_deliveries 1', response.read())
+            finally:
+                release.set()
+                job.join(5)
+        self.assertEqual(self.gateway.pending, 0)
+
+    def test_outage_restart(self):
+        alert = {'status': 'firing', 'labels': {'alertname': 'ServiceDown', 'severity': 'critical'}}
+        with patch('notify.send', return_value=False) as sender, self.assertRaises(HTTPError):
+            self.post({'alerts': [alert]})
+        self.assertEqual(sender.call_count, 2)
+        self.assertEqual(self.gateway.pending, 2)
+        self.gateway.db.close()
+        restarted = Gateway(self.gateway.routes, self.path)
+        self.addCleanup(restarted.db.close)
+        with patch('notify.time.time', return_value=2**32):
+            restarted.escalate()
+        self.assertEqual(restarted.pending, 0)
+        self.assertEqual(self.received[0][0], '/default')
+
+    def test_group_committed_before_first_http_request(self):
+        alerts = [dict(status='firing',labels=dict(alertname='Down',hostname=host)) for host in ('api','db','web')]
+        counts = []
+        def send(channel,event):
+            counts.append(self.gateway.pending)
+            return True
+        with patch('notify.send',side_effect=send):
+            self.post({'alerts':alerts})
+        self.assertEqual(counts,[3,2,1])
+
+    def test_demo_does_not_suppress_real_delivery(self):
+        event = dict(id='first',status='firing',text='test',labels={'severity':'critical'})
+        demo = Gateway(None,self.path)
+        self.addCleanup(demo.db.close)
+        with patch('builtins.print'):
+            demo.notify(event)
+        self.assertEqual(acknowledge(self.path,'first','demo-user'),1)
+        self.assertTrue(self.gateway.notify(event))
+        self.assertEqual(len(self.received),1)
+        self.assertIsNotNone(self.gateway.db.execute('SELECT due FROM incidents').fetchone()[0])
+        self.assertEqual(acknowledge(self.path,'first','operator'),1)
+
+    def test_resolved_cancels_stale_retries(self):
+        alert = {'status': 'firing', 'labels': {'alertname': 'ServiceDown', 'severity': 'critical'}}
+        with patch('notify.send', return_value=False), self.assertRaises(HTTPError):
+            self.post({'alerts': [alert]})
+        self.post({'alerts': [dict(alert, status='resolved')]})
+        self.post({'alerts': [alert]})
+        self.gateway.escalate()
+        self.assertEqual([body['status'] for path, body in self.received], ['resolved'])

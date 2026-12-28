@@ -1,0 +1,33 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels: {site: observer}
+rule_files: [/etc/prometheus/observer.yml]
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+scrape_configs:
+  - job_name: observer-http
+    metrics_path: /probe
+    params: {module: [http_2xx]}
+    file_sd_configs:
+      - files: [/etc/prometheus/watch/web.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [module]
+        regex: '(.+)'
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+  - job_name: observer-node
+    file_sd_configs:
+      - files: [/etc/prometheus/watch/nodes.json]
+        refresh_interval: 30s
+  - job_name: observer-gateway
+    static_configs:
+      - targets: ['webhook-receiver:5001', 'alertmanager:9093']

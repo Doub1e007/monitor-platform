@@ -1,0 +1,18 @@
+groups:
+  - name: independent_observer
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels: {severity: none}
+      - alert: ObserverEndpointUnavailable
+        expr: probe_success{job="observer-http"} == 0 or up{job=~"observer-http|observer-node|observer-gateway"} == 0 or absent(up{job="observer-http",service="central-heartbeat"}) or absent(up{job="observer-http",service!="central-heartbeat"})
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: '独立节点无法访问 {{ $labels.instance }}，检查业务、中心机和监控网络'
+      - alert: ObserverNotificationFailure
+        expr: notification_pending_deliveries > 0 or time() - webhook_last_heartbeat_timestamp_seconds > 180
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 独立告警节点存在积压或缺少内部心跳

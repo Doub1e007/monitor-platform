@@ -1,4 +1,5 @@
 import json
+import re
 import time
 import uuid
 from http.client import HTTPException
@@ -12,6 +13,7 @@ class Canary:
         self.loki = loki
         self.last = {'nginx': 0, 'docker': 0}
         self.failures = dict(self.last)
+        self.remote = set()
 
     def emit(self):
         marker = 'monitor-canary-' + uuid.uuid4().hex
@@ -41,8 +43,21 @@ class Canary:
             marker = self.emit()
             time.sleep(30)
             self.check(marker)
+            self.remote = self.active_agents()
+
+    def active_agents(self):
+        query = 'sum by (hostname) (count_over_time({job="docker",compose_service="log-heartbeat"} |= "monitor-canary-agent" [90s]))'
+        try:
+            with urlopen(self.loki + '/loki/api/v1/query?' + urlencode({'query': query}), timeout=5) as response:
+                data = json.load(response)
+            return {row['metric']['hostname'] for row in data['data']['result']
+                    if float(row['value'][1]) > 0 and re.fullmatch('[a-zA-Z0-9_.-]+', row['metric'].get('hostname', ''))}
+        except (HTTPException, OSError, ValueError, KeyError, TypeError, IndexError):
+            return set()
 
     def metrics(self):
+        for name in sorted(self.remote):
+            yield f'log_agent_recent{{hostname="{name}"}} 1'
         for source, last in self.last.items():
             yield f'log_canary_last_success_seconds{{source="{source}"}} {last}'
             yield f'log_canary_failures_total{{source="{source}"}} {self.failures[source]}'

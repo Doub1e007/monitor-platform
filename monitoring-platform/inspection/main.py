@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 from urllib.request import Request, urlopen
 
 from collect import ROOT, collect
@@ -71,7 +72,7 @@ def notify(url, text):
             raise ValueError('通知网关未确认')
 
 
-def main():
+def main(progress=None):
     parser = argparse.ArgumentParser(description='生成今日主机快照与昨日运维统计')
     parser.add_argument('--output', type=Path, default=ROOT / 'reports')
     parser.add_argument('--notify', action='store_true', help='将摘要发送至 INSPECTION_WEBHOOK_URL')
@@ -90,20 +91,57 @@ def main():
     base = args.output / f'daily-{now.date()}'
     save(base.with_suffix('.json'), json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     save(base.with_suffix('.html'), html(report))
+    if progress is not None:
+        progress['unknown_items'] = report['summary']['未知项']
+        progress['anomalies'] = report['summary']['异常项']
     print(text, '\n报告：', base.with_suffix('.html'), flush=True)
     if args.notify:
+        if progress is not None:
+            progress['notification_success'] = 0
         url = os.environ.get('INSPECTION_WEBHOOK_URL')
         if not url:
             parser.error('报告已保存，但未配置 INSPECTION_WEBHOOK_URL')
         notify(url, text)
+        if progress is not None:
+            progress['notification_success'] = 1
     if report['summary']['未知项']:
         return 2
     return 1 if args.strict and report['summary']['异常项'] else 0
 
 
+def monitored_main(path):
+    started = time.monotonic()
+    last = 0
+    if path.is_file():
+        for line in path.read_text(encoding='utf8').splitlines():
+            if line.startswith('inspection_last_success_timestamp_seconds '):
+                last = int(line.split()[1])
+    values = dict(last_run_timestamp_seconds=int(time.time()), last_success_timestamp_seconds=last,
+                  running=1, exit_code=-1, execution_success=0, notification_success=-1)
+
+    def publish():
+        path.parent.mkdir(exist_ok=True, parents=True)
+        save(path, ''.join(f'inspection_{key} {value}\n' for key, value in values.items()))
+        path.chmod(0o644)
+
+    publish()
+    try:
+        result = main(values)
+        values.update(exit_code=result, execution_success=1, last_success_timestamp_seconds=int(time.time()))
+        return result
+    except BaseException:
+        values['exit_code'] = 2
+        raise
+    finally:
+        values.update(running=0, duration_seconds=round(time.monotonic()-started, 3))
+        publish()
+
+
 if __name__ == '__main__':
     try:
-        sys.exit(main())
+        if '--help' in sys.argv or '-h' in sys.argv:
+            sys.exit(main())
+        sys.exit(monitored_main(ROOT / 'prometheus/textfile/inspection.prom'))
     except (OSError, ValueError, HTTPException) as error:
         print(f'巡检执行失败：{type(error).__name__}，请检查清单、输出目录和通知网关', file=sys.stderr)
         sys.exit(2)

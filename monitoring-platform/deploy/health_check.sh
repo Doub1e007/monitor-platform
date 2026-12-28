@@ -12,7 +12,7 @@
 # 用法：
 #   bash deploy/health_check.sh                 # 检查核心监控服务
 #   bash deploy/health_check.sh --all           # 检查全部服务
-#   bash deploy/health_check.sh --services loki promtail
+#   bash deploy/health_check.sh --services loki alloy
 #   STRICT_MODE=1 bash deploy/health_check.sh   # 有失败即退出 1
 #
 # 退出码：全部健康 0；存在不健康 1
@@ -83,12 +83,12 @@ WARN_COUNT=0
 log_step "[1/3] 容器状态检查（目标: ${SERVICES[*]}）"
 
 # 容器状态总览
-echo "  $(docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null | sed 's/^/  /' | tee -a "$LOG_FILE")"
+(cd "$PROJECT_ROOT" && $COMPOSE_CMD ps -a) | tee -a "$LOG_FILE"
 echo ""
 
 for svc in "${SERVICES[@]}"; do
-  # 容器名与 compose 服务名一致（见 docker-compose.yml container_name）
-  status="$(docker inspect -f '{{.State.Status}}' "$svc" 2>/dev/null || true)"
+  container="$(cd "$PROJECT_ROOT" && $COMPOSE_CMD ps -a -q "$svc")"
+  status="$(docker inspect -f '{{.State.Status}}' "$container" 2>/dev/null || true)"
   if [ -z "$status" ]; then
     FAIL_COUNT=$((FAIL_COUNT + 1))
     log_error "  [FAIL] 服务 $svc 容器不存在（未启动？）"
@@ -98,7 +98,7 @@ for svc in "${SERVICES[@]}"; do
   case "$status" in
     running)
       # 重启次数统计
-      restarts="$(docker inspect -f '{{.RestartCount}}' "$svc" 2>/dev/null || echo 0)"
+      restarts="$(docker inspect -f '{{.RestartCount}}' "$container" 2>/dev/null || echo 0)"
       if [ "${restarts:-0}" -gt 0 ] 2>/dev/null; then
         WARN_COUNT=$((WARN_COUNT + 1))
         log_warn "  [WARN] 服务 $svc 运行中，但已重启 $restarts 次（容器可能不稳定）"
@@ -144,6 +144,10 @@ done
 # ---------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------
+if [[ "$ALL" == 1 ]]; then
+  DEPLOY_ENV=$(cd "$PROJECT_ROOT" && $COMPOSE_CMD config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["webhook-receiver"]["environment"]["DEPLOY_ENV"])')
+  export DEPLOY_ENV
+fi
 if [ "$ALL" = 1 ] && ! STRICT_MODE=1 python3 "$SCRIPT_DIR/readiness.py"; then
   FAIL_COUNT=$((FAIL_COUNT + 1))
   log_error "业务探测、日志链路或采集目标未通过验收"

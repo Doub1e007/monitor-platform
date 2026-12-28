@@ -33,7 +33,7 @@ fail() { FAIL_COUNT=$((FAIL_COUNT + 1)); log_error "  [FAIL] $*"; }
 warn() { WARN_COUNT=$((WARN_COUNT + 1)); log_warn  "  [WARN] $*"; }
 
 # 需要检查占用的端口（与 docker-compose.yml 暴露端口一致）
-CHECK_PORTS=(3000 5001 8080 8081 9090 9093 9100 9080 3100 9115)
+CHECK_PORTS=(3000 5001 8080 8081 8090 9090 9093 9100 9080 3100 9115)
 
 init_log
 acquire_lock "check_env"
@@ -132,15 +132,14 @@ else
 fi
 
 # 校验编排文件语法
-COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
-if [ -f "$COMPOSE_FILE" ]; then
+if [ -f "$PROJECT_ROOT/docker-compose.yml" ]; then
   if [ -n "$COMPOSE_CMD" ] && (cd "$PROJECT_ROOT" && $COMPOSE_CMD config -q >/dev/null 2>&1); then
     pass "docker-compose.yml 配置校验通过"
   else
     fail "docker-compose.yml 配置校验失败（请检查 YAML 语法 / 环境变量）"
   fi
 else
-  fail "未找到编排文件: $COMPOSE_FILE"
+  fail "未找到编排文件: $PROJECT_ROOT/docker-compose.yml"
 fi
 
 # ---------------------------------------------------------------------
@@ -151,7 +150,7 @@ log_step "[4/5] 端口占用检查（监控平台所需端口）"
 for port in "${CHECK_PORTS[@]}"; do
   if port_in_use "$port"; then
     # 排除“已被本平台自身容器占用”的情况（服务已运行属正常）
-    if docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -qE ":${port}->"; then
+    if [ -n "$COMPOSE_CMD" ] && (cd "$PROJECT_ROOT" && $COMPOSE_CMD ps --format '{{.Ports}}' 2>/dev/null) | grep -qE ":${port}->"; then
       pass "端口 $port 已被本平台容器占用（正常，服务已在运行）"
     else
       fail "端口 $port 已被其他进程占用"

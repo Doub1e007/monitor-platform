@@ -74,7 +74,7 @@ scrape_configs:
         refresh_interval: 30s
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: '(inventory|monitoring_backup)_.*'
+        regex: '(inventory|monitoring_backup|inspection)_.*'
         action: drop
 
     # ---- 抓取参数（均继承 global，可按需覆盖）----
@@ -152,9 +152,17 @@ scrape_configs:
         target_label: instance
       - target_label: __address__
         replacement: blackbox:9115
+  - job_name: middleware
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/middleware/*.json]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [metrics_path]
+        regex: '(/.+)'
+        target_label: __metrics_path__
   - job_name: platform
     static_configs:
-      - targets: ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'promtail:9080', 'webhook-receiver:5001']
+      - targets: ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'alloy:9080', 'webhook-receiver:5001']
 
 # ---------------------------------------------------------------------
 # 4. alerting —— 告警对接 Alertmanager

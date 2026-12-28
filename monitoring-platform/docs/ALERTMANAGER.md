@@ -12,6 +12,7 @@ Prometheus 判断故障是否持续，Alertmanager 负责分组、抑制和静�
 | [容器](../prometheus/rules/container_alerts.yml) | `ContainerDown` | 该机 cAdvisor 是否正常、清单是否匹配，再查 `docker compose ps -a`、退出原因及容器日志 |
 | [平台](../prometheus/rules/platform_alerts.yml) | `HeartbeatMissing`、`NotificationFailed` | Prometheus 是否发现 Alertmanager，网关是否可达，独立心跳是否正常 |
 | [业务与运维](../prometheus/rules/operations.yml) | `BusinessUnavailable`、`LogSourceSilent`、`RemoteBackupFailed` | 检查响应内容、分来源日志心跳、异地备份最后成功时间 |
+| [中间件](../prometheus/rules/middleware.yml) | `MiddlewareTargetMissing`、`MiddlewareUnavailable`、`MiddlewareMetricsMissing` | 先区分目标被删、采集失败、端点在线但关键指标缺失，再看[具体性能规则](MIDDLEWARE.md) |
 
 例如 `BusinessUnavailable` 需要持续满足条件 1 分钟才触发。`pending` 表示仍在观察，`firing` 表示规则已经触发，二者都不是下游签收证明。规则阈值和持续时间以链接中的实际文件为准。
 
@@ -19,8 +20,8 @@ Prometheus 判断故障是否持续，Alertmanager 负责分组、抑制和静�
 
 1. [Alertmanager 配置](../alertmanager/alertmanager.yml)按 `env`、`team`、`alertname`、`hostname`、`instance`、`container` 分组。普通告警首次等待 30 秒，组更新间隔 1 分钟，持续未恢复时每 4 小时重复。Watchdog 单独每分钟发往 `/heartbeat`。
 2. `HostDown` 抑制同实例的 warning；磁盘 critical 抑制同实例、同挂载点的低空间预警。计划维护可在 Alertmanager 创建有截止时间的静默，限定标签范围并注明原因。
-3. 普通告警发送至 `/alert`。网关按 `env/team` 精确匹配，例如 `prod/api`；未匹配使用 `default`。不再需要配置示例 SMTP。渠道、链接与响应格式见[值班配置](OPERATIONS.md)。
-4. 已投递的 critical 事件超过 10 分钟未确认，网关通知 `escalation`。接手人员在中心机的 `monitoring-platform/` 下执行以下命令，把 `事件ID` 替换为通知中 `#` 后的值：
+3. 普通告警发送至 `/alert`。当前班次优先，然后按 `env/team` 精确匹配，例如 `prod/api`；未匹配使用 `default`。渠道、链接与响应格式见[值班配置](OPERATIONS.md)。
+4. critical 在主渠道失效时立即改发 `escalation`，正常投递后 10 分钟无人接手也会升级。两路不可用时排队重试，观察 `notification_pending_deliveries` 与 `notification_scheduler_last_run_seconds`。优先通过[值班台](DESK.md)实名接手和记录处置。紧急情况下在中心机 `monitoring-platform/` 下执行以下命令，把 `事件ID` 替换为通知中 `#` 后的值：
 
 ```bash
 docker compose exec -T webhook-receiver python3 /app/notify.py 事件ID

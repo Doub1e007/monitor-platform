@@ -30,7 +30,7 @@ volumes:
   # Alertmanager 数据（静默/通知状态持久化，重启不丢）
   alertmanager-data:
     driver: local
-  # Promtail 采集断点（positions）：持久化后容器重建不丢位点，
+  # Alloy 采集断点（positions）：持久化后容器重建不丢位点，
   # 避免日志从头重复推送（原来写在容器 /tmp 里，重建即丢失）
   promtail-positions:
     driver: local
@@ -55,7 +55,7 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "9090:9090"                  # 对外暴露：Prometheus Web UI / API
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro
@@ -86,7 +86,7 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "9093:9093"                  # 对外暴露：Alertmanager Web UI / API
+      - "127.0.0.1:9093:9093"
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - ./alertmanager/templates:/etc/alertmanager/templates:ro  # 通知模板
@@ -118,7 +118,7 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "3000:3000"                  # 对外暴露：Grafana Web UI
+      - "${GRAFANA_BIND:-127.0.0.1}:3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana            # 配置/插件/看板持久化
       - ./grafana/provisioning:/etc/grafana/provisioning:ro  # 自动注册数据源/看板
@@ -144,7 +144,7 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "9100:9100"                  # 对外暴露 /metrics（供 Prometheus 拉取）
+      - "127.0.0.1:9100:9100"
     command:
       - '--path.rootfs=/host'        # 采集宿主机 /proc /sys 等
       - '--collector.textfile.directory=/etc/node-exporter/textfile'
@@ -165,7 +165,7 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "8080:8080"                  # 对外暴露 /metrics（供 Prometheus 拉取）
+      - "127.0.0.1:8080:8080"
     privileged: true                 # 需要访问宿主机 cgroups/设备信息
     volumes:
       - /:/rootfs:ro                 # 只读挂载根文件系统
@@ -186,7 +186,7 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "3100:3100"                  # 对外暴露：Loki HTTP API（查询/推送，Grafana 数据源）
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./loki/config.yml:/etc/loki/config.yml:ro   # Loki 配置
       - loki-data:/loki              # 日志索引 + chunk 数据持久化到命名卷
@@ -196,32 +196,43 @@ services:
     # （原 depends_on prometheus 仅为顺序，会让 Loki 卡在 Created 等待）
 
   # ---------------------------------------------------------------
-  # 6. Promtail：日志采集代理（Docker 容器日志 + Nginx 访问日志 → Loki）
+  # 6. Alloy：日志采集代理（Docker 容器日志 + Nginx 访问日志 → Loki）
   # ---------------------------------------------------------------
-  promtail:
-    image: grafana/promtail:3.2.1
-    container_name: promtail
+  alloy:
+    image: grafana/alloy:v1.23.0
+    container_name: alloy
     restart: unless-stopped
-    hostname: promtail
+    hostname: alloy
+    environment:
+      LOKI_PUSH_URL: http://loki:3100/loki/api/v1/push
+      LOG_HOSTNAME: ${LOG_HOSTNAME:-monitor-01}
+      LOG_ENV: ${LOG_ENV:-monitoring}
+      LOG_TEAM: ${LOG_TEAM:-operations}
+      LOG_PROJECT: ${LOG_PROJECT:-monitoring}
+      LOG_REGION: ${LOG_REGION:-default}
     networks:
       - monitoring-net
     ports:
-      - "9080:9080"                  # 对外暴露：Promtail 状态页 / 指标页（/targets 查看采集进度）
+      - "127.0.0.1:9080:9080"
     volumes:
-      - ./promtail/config.yml:/etc/promtail/config.yml:ro
+      - ./alloy:/etc/alloy:ro
       - /var/log/nginx:/var/log/nginx:ro     # 挂载 Nginx 日志目录（JSON 格式访问日志）
       - /var/run/docker.sock:/var/run/docker.sock:ro  # 读取 Docker 容器元数据，采集容器日志
       - promtail-positions:/positions          # 采集断点持久化（防止重建后重复推送）
     command:
-      - '-config.file=/etc/promtail/config.yml'
+      - run
+      - --disable-reporting
+      - --server.http.listen-addr=0.0.0.0:9080
+      - --storage.path=/positions/alloy
+      - /etc/alloy
     depends_on:
       loki:
-        condition: service_started    # 先启动 Loki（Promtail 有推送重试，无需等就绪）
+        condition: service_started    # 先启动 Loki（Alloy 有推送重试，无需等就绪）
 
   # ---------------------------------------------------------------
   # 7.（示例）业务容器：以 Nginx 为例，展示日志如何被采集
   #    nginx/nginx.conf 已将 access.log 配置为 JSON 格式；日志目录 bind mount
-  #    到宿主机 /var/log/nginx，Promtail 按 logtype=access/error 分别采集，
+  #    到宿主机 /var/log/nginx，Alloy 按 logtype=access/error 分别采集，
   #    JSON 行解析出 status / request_time 等结构化字段。
   #    真实业务容器（Java/Go/Python 服务）结构同理：挂载日志目录 + 统一 JSON 格式。
   #    默认业务探测和文件日志心跳依赖此服务。
@@ -235,15 +246,15 @@ services:
     networks:
       - monitoring-net
     ports:
-      - "8081:80"                  # 对外暴露：示例业务入口（端口不与 cAdvisor 8080 冲突）
+      - "127.0.0.1:8081:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro  # JSON 格式访问日志（见 nginx/nginx.conf）
-      - /var/log/nginx:/var/log/nginx:rw            # 日志目录同时供 Promtail 采集
+      - /var/log/nginx:/var/log/nginx:rw            # 日志目录同时供 Alloy 采集
     depends_on:
-      promtail:
+      alloy:
         condition: service_started    # 先起采集器，再起业务容器（可选的顺序稳定性优化）
-    # access.log 为 JSON（Promtail 按 json 解析），error.log 为纯文本；
-    # 两者均由 Promtail 文件采集，用 logtype 标签区分。
+    # access.log 为 JSON（Alloy 按 json 解析），error.log 为纯文本；
+    # 两者均由 Alloy 文件采集，用 logtype 标签区分。
 
   # ---------------------------------------------------------------
   # ---------------------------------------------------------------
@@ -258,7 +269,10 @@ services:
       - "127.0.0.1:5001:5001"
     environment:
       NOTIFY_MODE: ${NOTIFY_MODE:-demo}
+      DEPLOY_ENV: ${DEPLOY_ENV:-demo}
+      REMOTE_BACKUP_POLICY: ${REMOTE_BACKUP_POLICY:-required}
       NOTIFY_ROUTES: ${NOTIFY_ROUTES:-}
+      DUTY_ROSTER: ${DUTY_ROSTER:-[]}
       DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3000}
       RUNBOOK_URL: ${RUNBOOK_URL:-}
       LOG_CANARY: '1'
@@ -276,4 +290,29 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  ops-console:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    networks: [monitoring-net]
+    ports: ['127.0.0.1:8090:8090']
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+    environment:
+      OPS_ORG_ID: ${OPS_ORG_ID:-1}
+      NOTIFY_MODE: ${NOTIFY_MODE:-demo}
+      DUTY_ROSTER: ${DUTY_ROSTER:-[]}
+    working_dir: /state
+    command: ['python3','-Bu','/platform/webhook/ops.py']
+    volumes:
+      - ./webhook:/platform/webhook:ro
+      - ./deploy/inventory.py:/platform/deploy/inventory.py:ro
+      - ./prometheus:/platform/prometheus:ro
+      - ./reports:/platform/reports:ro
+      - notification-state:/state
+    depends_on:
+      webhook-receiver:
+        condition: service_healthy
+      grafana:
+        condition: service_started
 

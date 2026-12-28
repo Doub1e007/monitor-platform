@@ -1,0 +1,98 @@
+rule_files: [../operations.yml, ../middleware.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'inventory_business_expected{job="inventory",address="https://one",team="ops"}'
+        values: '1+0x8'
+      - series: 'up{job="business-http",instance="https://two"}'
+        values: '1+0x8'
+      - series: 'up{job="business-http",instance="https://one"}'
+        values: '_ _ _ 1+0x5'
+      - series: 'inspection_running{job="inventory"}'
+        values: '0+0x8'
+      - series: 'inspection_execution_success{job="inventory"}'
+        values: '1 0 0 1+0x5'
+      - series: 'redis_memory_used_bytes{job="middleware",instance="cache"}'
+        values: '98+0x8'
+      - series: 'redis_memory_max_bytes{job="middleware",instance="cache"}'
+        values: '100+0x8'
+      - series: 'mysql_up{job="middleware",engine="mysql",instance="db"}'
+        values: '0+0x8'
+      - series: 'inventory_middleware_expected{job="inventory",engine="mysql",address="lost"}'
+        values: '1+0x8'
+      - series: 'up{job="middleware",engine="mysql",instance="lost"}'
+        values: '_ _ _ 1+0x5'
+      - series: 'inventory_log_expected{job="inventory",hostname="web"}'
+        values: '1+0x8'
+      - series: 'log_agent_recent{job="platform",hostname="web"}'
+        values: '_ _ _ 1+0x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BusinessTargetMissing
+        exp_alerts:
+          - exp_labels: {address: 'https://one', team: ops, severity: critical}
+            exp_annotations: {summary: '业务目标未采集：https://one'}
+      - {eval_time: 4m, alertname: BusinessTargetMissing, exp_alerts: []}
+      - eval_time: 2m
+        alertname: MiddlewareTargetMissing
+        exp_alerts:
+          - exp_labels: {engine: mysql, address: lost, severity: critical}
+            exp_annotations: {summary: 'mysql 预期目标 lost 未被发现'}
+      - {eval_time: 4m, alertname: MiddlewareTargetMissing, exp_alerts: []}
+      - eval_time: 2m
+        alertname: InspectionFailed
+        exp_alerts:
+          - exp_labels: {job: inventory, severity: critical}
+            exp_annotations: {summary: 巡检任务执行失败，请检查日志和报告目录}
+      - {eval_time: 4m, alertname: InspectionFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: RedisMemoryPressure
+        exp_alerts:
+          - exp_labels: {job: middleware, instance: cache, severity: warning}
+            exp_annotations: {summary: 'cache Redis 内存使用超过限制的 90%'}
+      - eval_time: 2m
+        alertname: MiddlewareUnavailable
+        exp_alerts:
+          - exp_labels: {job: middleware, instance: db, engine: mysql, severity: critical}
+            exp_annotations: {summary: 'mysql 实例 db 或采集器不可用'}
+      - eval_time: 2m
+        alertname: AgentLogSourceSilent
+        exp_alerts:
+          - exp_labels: {job: inventory, hostname: web, severity: critical}
+            exp_annotations: {summary: 'web 远端 Docker 日志心跳缺失，请检查 Alloy 和写入通道'}
+      - {eval_time: 4m, alertname: AgentLogSourceSilent, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_database_numbackends{job="middleware",engine="postgres",instance="db",datname="shop"}'
+        values: '90+0x8'
+      - series: 'pg_settings_max_connections{job="middleware",engine="postgres",instance="db"}'
+        values: '100+0x8'
+      - series: 'nginx_connections_accepted{job="middleware",instance="www"}'
+        values: '0+10x8'
+      - series: 'nginx_connections_handled{job="middleware",instance="www"}'
+        values: '0+5x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PostgresConnectionPressure
+        exp_alerts:
+          - exp_labels: {instance: db, engine: postgres, severity: warning}
+            exp_annotations: {summary: 'db PostgreSQL 连接占用超过 85%'}
+      - eval_time: 6m
+        alertname: NginxUnhandledConnections
+        exp_alerts:
+          - exp_labels: {job: middleware, instance: www, severity: warning}
+            exp_annotations: {summary: 'www Nginx 存在未处理的连接'}
+  - interval: 15s
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",hostname="web",mountpoint="/data"}'
+        values: '5000-1x1500'
+      - series: 'node_filesystem_readonly{job="node-exporter",hostname="web",mountpoint="/data"}'
+        values: '0+0x1500'
+    alert_rule_test:
+      - {eval_time: 4h, alertname: DiskCapacityForecast, exp_alerts: []}
+      - eval_time: 6h
+        alertname: DiskCapacityForecast
+        exp_alerts:
+          - exp_labels: {job: node-exporter, hostname: web, mountpoint: /data, severity: warning}
+            exp_annotations: {summary: 'web /data 按近 6 小时趋势预计 24 小时内耗尽'}

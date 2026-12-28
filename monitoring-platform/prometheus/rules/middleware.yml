@@ -1,0 +1,72 @@
+groups:
+  - name: middleware
+    rules:
+      - alert: MiddlewareTargetMissing
+        expr: |
+          max without(job, instance) (inventory_middleware_expected{job="inventory"})
+          unless on(address,engine) label_replace(up{job="middleware"}, "address", "$1", "instance", "(.+)")
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $labels.engine }} 预期目标 {{ $labels.address }} 未被发现'
+      - alert: MiddlewareUnavailable
+        expr: up{job="middleware"} == 0 or {job="middleware",__name__=~"mysql_up|redis_up|pg_up|nginx_up"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $labels.engine }} 实例 {{ $labels.instance }} 或采集器不可用'
+      - alert: MiddlewareMetricsMissing
+        expr: |
+          (up{job="middleware",engine="mysql"} == 1 unless on(instance,engine) mysql_up{job="middleware"})
+          or (up{job="middleware",engine="redis"} == 1 unless on(instance,engine) redis_up{job="middleware"})
+          or (up{job="middleware",engine="postgres"} == 1 unless on(instance,engine) pg_up{job="middleware"})
+          or (up{job="middleware",engine="nginx"} == 1 unless on(instance,engine) nginx_up{job="middleware"})
+          or (up{job="middleware",engine="jvm"} == 1 unless on(instance,engine) jvm_memory_used_bytes{job="middleware"})
+          or (up{job="middleware",engine="rabbitmq"} == 1 unless on(instance,engine) {job="middleware",__name__=~"rabbitmq_.+"})
+          or (up{job="middleware",engine="kafka"} == 1 unless on(instance,engine) {job="middleware",__name__=~"kafka_.+"})
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.engine }} 缺少服务指标，请核对采集器与路径'
+      - alert: MySQLConnectionPressure
+        expr: mysql_global_status_threads_connected{job="middleware"} / (mysql_global_variables_max_connections{job="middleware"} > 0) > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} MySQL 连接占用超过 85%'
+      - alert: PostgresConnectionPressure
+        expr: sum by (instance,engine,team,env,project,service) (pg_stat_database_numbackends{job="middleware"}) / max by (instance,engine,team,env,project,service) (pg_settings_max_connections{job="middleware"} > 0) > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} PostgreSQL 连接占用超过 85%'
+      - alert: NginxUnhandledConnections
+        expr: increase(nginx_connections_accepted{job="middleware"}[5m]) - increase(nginx_connections_handled{job="middleware"}[5m]) > 1
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} Nginx 存在未处理的连接'
+      - alert: RedisMemoryPressure
+        expr: redis_memory_used_bytes{job="middleware"} / (redis_memory_max_bytes{job="middleware"} > 0) > 0.9
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} Redis 内存使用超过限制的 90%'
+      - alert: JVMHeapPressure
+        expr: sum without(id) (jvm_memory_used_bytes{job="middleware",area="heap"}) / sum without(id) (jvm_memory_max_bytes{job="middleware",area="heap"} > 0) > 0.9
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} JVM 堆内存使用超过 90%'
+      - alert: RabbitQueueBacklog
+        expr: rabbitmq_queue_messages_ready{job="middleware"} > 10000
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} RabbitMQ 待处理消息持续积压'
+      - alert: KafkaConsumerLag
+        expr: kafka_consumergroup_lag{job="middleware"} > 10000
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} Kafka 消费延迟持续过高'

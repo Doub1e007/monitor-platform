@@ -17,7 +17,9 @@ ENDPOINTS = {
 }
 QUERIES = {
     'business': 'probe_success{job="business-http"} or up{job="business-http"} == 0',
+    'expected': 'inventory_business_expected{job="inventory"}',
     'logs': 'time() - log_canary_last_success_seconds{job="platform"}',
+    'agents': 'log_agent_recent{job="platform"}',
     'backup': '{job="inventory",__name__=~"monitoring_backup_.*"}',
     'demo': 'notification_demo_mode{job="platform"}',
     'up': 'up{job=~"node-exporter|cadvisor|platform|inventory|prometheus"}',
@@ -44,8 +46,12 @@ def request(source, path, params):
 def query(source, expression, timestamp):
     path = '/api/v1/query' if source == 'PROMETHEUS' else '/loki/api/v1/query'
     payload = request(source, path, {'query': expression, 'time': timestamp})
-    if payload['status'] != 'success' or payload.get('warnings') or payload['data']['resultType'] != 'vector':
+    if payload['status'] != 'success' or payload.get('warnings'):
         raise ValueError('查询结果不完整')
+    if payload['data']['resultType'] == 'matrix' and expression.startswith('probe_success{'):
+        return [(item['metric'], item['values']) for item in payload['data']['result']]
+    if payload['data']['resultType'] != 'vector':
+        raise ValueError('查询结果类型不匹配')
     samples = []
     for item in payload['data']['result']:
         labels, value = item['metric'], float(item['value'][1])
@@ -59,6 +65,32 @@ def yesterday(now):
     end = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start = end - timedelta(days=1)
     return start.date().isoformat(), int(end.timestamp()), int(end.timestamp() - start.timestamp())
+
+
+def availability(samples, seconds, interval=15):
+    expected = seconds // interval
+    by_time = {}
+    for stamp, value in samples:
+        stamp, value = float(stamp), float(value)
+        if math.isfinite(stamp) and value in (0, 1):
+            by_time[stamp] = min(value, by_time.get(stamp, value))
+    values = sorted(by_time.items())
+    count = len(values)
+    failed = consecutive = longest = 0
+    previous = None
+    for stamp, value in values:
+        if previous is not None and stamp - previous > interval * 1.5:
+            consecutive = 0
+        previous = stamp
+        if value == 0:
+            failed += 1
+            consecutive += 1
+            longest = max(longest, consecutive)
+        else:
+            consecutive = 0
+    return {'expected': expected, 'observed': count, 'coverage': min(1, count / expected),
+            'availability': (count-failed)/count if count else None, 'failed_seconds': failed * interval,
+            'unknown_seconds': max(0, seconds-count*interval), 'longest_failure_seconds': longest * interval}
 
 
 def backup_status(folder, now):
@@ -113,18 +145,36 @@ def collect(now, hosts, folder):
         add('异地备份', '正常' if ok else '异常', ('最近一次同步校验成功' if ok else '同步失败或超时') + (f' · 上次成功距今 {age:.1f} 小时' if last else ' · 无成功记录'))
     if metrics.get('monitoring_backup_local_success') == 0:
         add('配置备份', '异常', '最近一次本地打包失败')
-    history = attempt('昨日业务', prom, f'avg_over_time(probe_success{{job="business-http"}}[{seconds}s])', end - 0.001)
-    rates = {labels['instance']: rate for labels, rate in history or []}
-    if not results['business']:
-        add('业务探测', '未知', '无业务探测样本')
-    for labels, value in results['business']:
-        target = labels['instance']
-        add('业务探测', '正常' if value == 1 else '异常', target + (' 可用' if value == 1 else ' 失败'))
-        add('昨日业务', '统计' if target in rates else '未知', target + (f' · 采样可用率 {rates[target]:.2%}' if target in rates else ' 无样本'))
+    history = attempt('昨日业务', prom, f'probe_success{{job="business-http"}}[{seconds}s]', end - 0.001)
+    series = {}
+    for labels, samples in history or []:
+        series.setdefault(labels['instance'], []).extend(samples)
+    current = {labels['instance']: value for labels, value in results['business']}
+    expected = {labels['address'] for labels, value in results['expected'] if value == 1}
+    if not expected:
+        add('业务探测', '未知', '预期业务清单指标缺失，请检查清单同步')
+    report['business'] = {}
+    for target in sorted(expected | current.keys() | series.keys()):
+        if target in expected and target not in current:
+            add('业务探测', '未知', target + ' 预期目标未采集')
+        if target in current:
+            ok = current[target] == 1
+            add('业务探测', '正常' if ok else '异常', target + (' 可用' if ok else ' 失败'))
+        stats = attempt('昨日业务', availability, series.get(target, []), seconds)
+        if not stats:
+            continue
+        report['business'][target] = stats
+        count = stats['observed']
+        rate = stats['availability']
+        verdict = '无法判定' if count != stats['expected'] else ('达标' if rate >= 0.999 else '未达标')
+        text = f"{target} · 覆盖率 {stats['coverage']:.2%}（{count}/{stats['expected']}）· 未知 {stats['unknown_seconds']} 秒"
+        if rate is not None:
+            text += f" · 采样可用率 {rate:.2%} · 估计故障 {stats['failed_seconds']} 秒，最长 {stats['longest_failure_seconds']} 秒"
+        add('昨日业务', '统计' if count == stats['expected'] else '未知', text + ' · 99.9% 目标' + verdict)
     targets = {(labels.get('job'), labels.get('instance'), labels.get('hostname')): value
                for labels, value in results['up']}
     platform_ok = 0
-    for job, endpoints in {'platform': ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'promtail:9080', 'webhook-receiver:5001'],
+    for job, endpoints in {'platform': ['alertmanager:9093', 'grafana:3000', 'loki:3100', 'alloy:9080', 'webhook-receiver:5001'],
                            'inventory': ['node-exporter:9100'], 'prometheus': ['localhost:9090']}.items():
         for endpoint in endpoints:
             value = targets.get((job, endpoint, None))
@@ -143,6 +193,9 @@ def collect(now, hosts, folder):
 
     for host in hosts:
         name = host['hostname']
+        if host.get('logs'):
+            seen = any(labels.get('hostname') == name and status == 1 for labels, status in results['agents'])
+            add('远端日志', '正常' if seen else '未知', name + (' 心跳正常' if seen else ' 未检测到日志心跳'))
         online = targets.get(('node-exporter', host['node'], name))
         row = {'主机': name, '环境 / 项目': host['env'] + ' / ' + host['project'], '团队': host['team'],
                '主机采集': {1: '在线', 0: '失败'}.get(online, '缺失')}

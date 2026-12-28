@@ -37,6 +37,15 @@ log_info "============================================================"
 # ---------------------------------------------------------------------
 log_step "[1/6] 环境预检"
 
+require_cmd python3 "同步主机清单需要 Python 3.8+"
+require_cmd docker "未安装 Docker"
+COMPOSE_CMD="$(detect_compose_cmd)"
+[ -n "$COMPOSE_CMD" ] || die "未检测到 Docker Compose"
+validate_release
+if [[ "${DEPLOY_ENV:-}" == production && "${SKIP_ENV_CHECK:-0}" == 1 ]]; then
+  die "生产环境禁止跳过环境检查"
+fi
+
 if [ "${SKIP_ENV_CHECK:-0}" = "1" ]; then
   log_warn "SKIP_ENV_CHECK=1，跳过环境检查"
 else
@@ -52,17 +61,14 @@ fi
 # 2. 部署前置准备
 # ---------------------------------------------------------------------
 log_step "[2/6] 部署前置准备"
-require_cmd python3 "同步主机清单需要 Python 3.8+"
-python3 "$SCRIPT_DIR/inventory.py"
-
-# 关键命令检查
-require_cmd docker "未安装 Docker"
-COMPOSE_CMD="$(detect_compose_cmd)"
-[ -n "$COMPOSE_CMD" ] || die "未检测到 Docker Compose（docker compose 或 docker-compose）"
+if [[ "${DEPLOY_ENV:-}" == production ]]; then
+  python3 -B "$SCRIPT_DIR/inventory.py" --check
+else
+  python3 -B "$SCRIPT_DIR/inventory.py"
+fi
 
 # 编排文件
-COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
-[ -f "$COMPOSE_FILE" ] || die "未找到编排文件: $COMPOSE_FILE"
+[ -f "$PROJECT_ROOT/docker-compose.yml" ] || die "未找到编排文件: docker-compose.yml"
 
 # 运行目录
 for dir in "$LOG_DIR" "$BACKUP_DIR"; do
@@ -76,7 +82,7 @@ if [ -f "$ENV_FILE" ]; then
   log_info "已存在 .env，沿用现有配置"
 else
   if [ -f "$ENV_TEMPLATE" ]; then
-    cp "$ENV_TEMPLATE" "$ENV_FILE"
+    (umask 077; cp "$ENV_TEMPLATE" "$ENV_FILE")
     log_warn "已从 .env.example 生成 .env（默认 Grafana 密码为 admin123，生产环境请立即修改！）"
   else
     log_warn "未找到 .env.example，使用编排内置默认值"
@@ -88,13 +94,16 @@ if ! (cd "$PROJECT_ROOT" && $COMPOSE_CMD config -q); then
   die "docker-compose.yml 配置校验失败"
 fi
 log_info "docker-compose.yml 配置校验通过"
+validate_release
 
 # ---------------------------------------------------------------------
 # 3. 拉取镜像
 # ---------------------------------------------------------------------
 log_step "[3/6] 拉取服务镜像（首次部署或镜像更新时耗时较长）"
 
-if ! (cd "$PROJECT_ROOT" && $COMPOSE_CMD pull 2>&1 | tee -a "$LOG_FILE"); then
+if [[ "${ROLLOUT_PINNED:-0}" == 1 ]]; then
+  log_info "使用已校验的发布镜像，不重复拉取"
+elif ! (cd "$PROJECT_ROOT" && $COMPOSE_CMD pull 2>&1 | tee -a "$LOG_FILE"); then
   die "镜像拉取失败，请检查网络 / Docker 仓库访问"
 fi
 
@@ -103,7 +112,7 @@ fi
 # ---------------------------------------------------------------------
 log_step "[4/6] 启动全部服务"
 
-if ! (cd "$PROJECT_ROOT" && $COMPOSE_CMD up -d --remove-orphans 2>&1 | tee -a "$LOG_FILE"); then
+if ! (cd "$PROJECT_ROOT" && $COMPOSE_CMD up -d --pull never --no-build 2>&1 | tee -a "$LOG_FILE"); then
   die "服务启动失败，请查看上方日志"
 fi
 
@@ -139,15 +148,10 @@ log_info "全部服务已就绪，采集和查询通过 ✔"
 echo ""
 log_info "============================================================"
 log_info " 服务访问入口"
-log_info "  Grafana     : http://<服务器IP>:3000   （admin / 见 .env）"
-log_info "  Prometheus  : http://<服务器IP>:9090"
-log_info "  Alertmanager: http://<服务器IP>:9093"
-log_info "  Loki        : http://<服务器IP>:3100/ready"
-log_info "  Promtail    : http://<服务器IP>:9080/targets"
-log_info "  NodeExporter: http://<服务器IP>:9100/metrics"
-log_info "  cAdvisor    : http://<服务器IP>:8080/metrics"
-log_info "  Nginx 示例  : http://<服务器IP>:8081"
-log_info "  Webhook接收 : http://<服务器IP>:5001"
+log_info "  Grafana     : http://127.0.0.1:3000   （见 .env 或反向代理）"
+for entry in "${HEALTH_URLS[@]}"; do
+  log_info "  ${entry%%|*}: ${entry#*|}"
+done
 log_info "------------------------------------------------------------"
 log_info " 常用运维命令:"
 log_info "   健康检查   bash deploy/health_check.sh"

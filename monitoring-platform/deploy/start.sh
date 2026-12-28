@@ -75,6 +75,11 @@ if ! docker info >/dev/null 2>&1; then
   die "Docker 守护进程未运行，请先启动: systemctl start docker"
 fi
 log_info "Docker 运行正常，使用 Compose 命令: $COMPOSE_CMD"
+validate_release
+if [[ "${DEPLOY_ENV:-}" == production ]]; then
+  bash "$SCRIPT_DIR/check_env.sh"
+  python3 -B "$SCRIPT_DIR/inventory.py" --check
+fi
 
 # ---------------------------------------------------------------------
 # 启动服务
@@ -113,6 +118,9 @@ log_step "[4/4] 启动结果"
 (cd "$PROJECT_ROOT" && $COMPOSE_CMD ps "${SERVICES[@]}" 2>&1 | tee -a "$LOG_FILE") || true
 
 if [ "$ALL_OK" = "1" ]; then
+  if [[ "${DEPLOY_ENV:-}" == production ]]; then
+    python3 -B "$SCRIPT_DIR/readiness.py" || die "启动后指标验收未通过"
+  fi
   log_info "所有目标服务已就绪 ✔"
   exit 0
 else

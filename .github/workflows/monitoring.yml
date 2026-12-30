@@ -8,7 +8,7 @@ defaults:
     shell: bash
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
           docker run --rm --network none -v "$PWD/alloy:/etc/alloy:ro" -e LOKI_PUSH_URL=http://loki:3100/loki/api/v1/push grafana/alloy:v1.23.0 validate /etc/alloy
   drill:
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false

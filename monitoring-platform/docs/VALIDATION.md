@@ -33,6 +33,8 @@ Windows 主机，Python 3.11、Git Bash、Docker Desktop Linux 容器；容器�
 
 ## 如何复测
 
+CI 的检查与演练任务固定使用 `ubuntu-24.04`，浏览器演练固定使用 Playwright `1.55.0`。不要单独将运行环境改为 `ubuntu-latest`：当其切换至 Ubuntu 26.04 时，该 Playwright 版本无法安装 Chromium。升级时需一起验证操作系统、Playwright 和浏览器依赖，并确认 `drill (console)` 实际完成浏览器交互测试，不能仅以 npm 安装成功作为验收依据。
+
 以下命令在 `monitoring-platform/` 下运行。完整网关套件需 `alertmanager` 可执行文件或设置 `ALERTMANAGER_BIN`。隔离 Docker 演练需 Python 3.11+、PyYAML、Compose v2、相关镜像和临时目录挂载权限。合并规则与浏览器测试的依赖及调用示例见 [GitHub Actions](../../.github/workflows/monitoring.yml)。
 
 ```bash

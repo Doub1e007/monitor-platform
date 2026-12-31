@@ -51,7 +51,7 @@ curl -fsS http://127.0.0.1:5001/heartbeat
 | cAdvisor | `8080/metrics` | 容器指标 |
 | Loki | `3100/ready` | 日志存储就绪状态 |
 | Alloy | `9080/-/ready` | 日志采集器就绪；写入还要看心跳 |
-| 值班台 | `8090/` | [事件、资产、报告与审计](docs/DESK.md) |
+| 值班台 | `8090/` | [事件、资产、报告与审计](docs/DESK.md) · [只读交易演练](docs/TRADING.md) |
 | 示例 Nginx | `8081/` | 默认业务探测和文件日志来源 |
 | 通知网关 | `127.0.0.1:5001/heartbeat` | Watchdog 链路，非企业通知送达凭证 |
 | Blackbox Exporter | `127.0.0.1:9115/metrics` | HTTP/HTTPS 探测器自身指标 |

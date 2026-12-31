@@ -32,6 +32,26 @@ async function check(browser, width, height, password) {
   await page.locator('#details p').filter({hasText:`回归测试 ${width}`}).waitFor();
   await snapshot('incident');
   await button('关闭').click();
+  await button('交易演练').click();
+  const replay = page.locator('#trading');
+  const scenario = page.getByLabel('演练场景');
+  await replay.getByText('累计成交 3 / 10').waitFor();
+  await scenario.selectOption('position_break');
+  await replay.getByText('成交推算 8 · 内部 8 · 柜台 10').waitFor();
+  await replay.locator('.replay-head').getByText('P0 紧急').waitFor();
+  await snapshot('trading');
+  const [download] = await Promise.all([page.waitForEvent('download'),button('导出报告').click()]);
+  const report = JSON.parse(fs.readFileSync(await download.path(),'utf8'));
+  assert.equal(report.status,'p0');
+  assert.equal(report.mode,'simulation');
+  assert.equal(report.scenario,'position_break');
+  await button('标准日巡检').click();
+  await page.getByText(/时段覆盖 6 \/ 6/).waitFor();
+  await page.getByRole('button',{name:/夜盘 · 12-29 21:00/}).click();
+  await replay.getByText('夜盘',{exact:true}).waitFor();
+  await replay.getByText('2026-12-30',{exact:true}).waitFor();
+  await scenario.selectOption('stale_ledger');
+  await replay.locator('.replay-head').getByText('未知',{exact:true}).waitFor();
   await button('资产与依赖').click();
   await button('新增主机').click();
   await page.getByLabel('主机名').waitFor();
@@ -45,7 +65,7 @@ async function check(browser, width, height, password) {
   await button('退出').click();
   await page.locator('#signIn').waitFor();
   assert.deepEqual(problems, []);
-  console.log('PASS', width, height, 'login, claim, note, asset form, report, audit, logout, console');
+  console.log('PASS', width, height, 'login, claim, note, trading replay and export, asset form, report, audit, logout, console');
   await page.close();
 }
 

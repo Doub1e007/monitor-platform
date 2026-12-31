@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def exercise(folder):
     name = 'desk' + uuid.uuid4().hex[:10]
     password = secrets.token_hex(20)
-    for source in ('webhook', 'alertmanager'):
+    for source in ('webhook', 'alertmanager', 'trading'):
         shutil.copytree(ROOT / source, folder / source)
     (folder / 'deploy').mkdir()
     shutil.copyfile(ROOT / 'deploy/inventory.py', folder / 'deploy/inventory.py')
@@ -70,6 +70,11 @@ def exercise(folder):
                     raise
                 time.sleep(2)
         print('PASS Grafana authentication and organization role', flush=True)
+        assert call('/api/trading')['status'] == 'ok'
+        assert call('/api/trading?scenario=dual_writer')['status'] == 'p0'
+        assert call('/api/trading?scenario=stale_ledger')['status'] == 'unknown'
+        assert call('/api/overview')['counts'].get('open', 0) == 0
+        print('PASS isolated trading rehearsal does not create real incidents', flush=True)
         payload = json.dumps([{'labels':{'alertname':'Watchdog','severity':'none'}}]).encode()
         with urlopen(Request(manager + '/api/v2/alerts', payload, {'Content-Type':'application/json'}), timeout=5):
             pass

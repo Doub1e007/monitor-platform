@@ -1,6 +1,6 @@
 'use strict';
 const byId = id => document.getElementById(id);
-const pages = {events:'值班总览', assets:'资产与依赖', reports:'巡检报告', audit:'操作审计'};
+const pages = {events:'值班总览', trading:'交易演练', assets:'资产与依赖', reports:'巡检报告', audit:'操作审计'};
 const states = {open:'待接手', assigned:'处理中', resolved:'已恢复', pending:'待投递'};
 const actions = {firing:'触发告警', resolved:'告警恢复', acknowledged:'接手事件', demo_acknowledged:'演示接手', note:'处理记录', delivered:'投递成功', failed:'投递失败', repeat:'重复提醒', retry:'安排重试', silence:'维护静默', draft:'导出清单变更'};
 const periods = {daily:'日报', weekly:'周报', monthly:'月报'};
@@ -11,6 +11,7 @@ const empty = text => `<p class="empty">${escapeText(text)}</p>`;
 const badge = (text, status='') => `<span class="tag ${status}">${escapeText(text)}</span>`;
 const activity = item => `<div class="line"><div><strong>${escapeText(actions[item.action] || item.action)} · ${escapeText(item.actor)}</strong><p>${escapeText(item.detail)}</p></div><time>${formatTime(item.at)}</time></div>`;
 let auth = '', user, active = 'events', filter = 'all', page = 0, search = '', generation = 0, noticeTimer;
+let scenario = 'healthy', demoMode = false;
 
 function notice(message) {
   const box = byId('notice');
@@ -28,7 +29,8 @@ function logout() {
   byId('drawer').close();
   byId('desk').hidden = true;
   byId('signIn').hidden = false;
-  for (const id of ['queue','health','tiles','shifts','account','assets','reports','audit','details']) byId(id).replaceChildren();
+  for (const id of ['queue','health','tiles','shifts','account','trading','assets','reports','audit','details']) byId(id).replaceChildren();
+  scenario = 'healthy';
   active = 'events'; filter = 'all'; page = 0; search = '';
   byId('filter').reset();
   byId('login').reset();
@@ -57,7 +59,7 @@ function drawer(title, content) {
 
 function showEvents(data) {
   const metrics = data.metrics;
-  byId('demo').hidden = !data.demo;
+  demoMode = data.demo;
   byId('tiles').innerHTML = Object.entries(states).map(([code, label]) =>
     `<button data-state="${code}" aria-pressed="${filter===code}" class="${code}">${label}${code==='pending'?'任务':'事件'}<b>${data.counts[code] || 0}</b></button>`).join('');
   byId('queue').innerHTML = data.incidents.map(item => {
@@ -119,6 +121,55 @@ async function incident(id, data) {
 
 function table(headers, rows) {
   return `<div class="scroll"><table><thead><tr>${headers.map(title=>`<th>${title}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${value}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+function showTrading(data) {
+  const grades = {ok:['通过','good'],p0:['P0 紧急','bad'],p1:['P1 异常','warn'],unknown:['未知','warn'],skip:['不适用',''],closed:['休市','']};
+  const events = {sent:'发出委托',accepted:'委托确认',cancel_requested:'申请撤单',fill:'成交回报',canceled:'撤单确认',rejected:'委托拒绝',cancel_rejected:'撤单拒绝'};
+  const states = {sent:'等待确认',accepted:'已接受',partial:'部分成交',cancel_pending:'撤单待确认',filled:'全部成交',canceled:'剩余已撤',rejected:'已拒绝'};
+  const issues = data.checks.filter(row=>row.action);
+  const options = Object.entries(data.scenarios).map(([key,label])=>`<option value="${escapeText(key)}" ${data.scenario===key?'selected':''}>${escapeText(label)}</option>`).join('');
+  const checks = rows => rows.map(row=>`<div class="line"><div><strong>${escapeText(row.title)}</strong><small>${escapeText(row.detail)}</small>${row.action?`<p>${escapeText(row.action)}</p>`:''}</div>${badge(...grades[row.status])}</div>`).join('');
+  const timeline = data.timeline.map(item=>`<li><time>${escapeText(item.at.slice(11,23))}</time><strong>${escapeText(events[item.kind])}</strong><small>${escapeText(item.order)}${item.qty?' · '+escapeText(item.qty)+' 单位':''}${item.execution?' · '+escapeText(item.execution):''}</small></li>`).join('');
+  byId('trading').innerHTML = `<article class="replay-head">
+    <div class="sectionTitle"><h2>只读模拟回放</h2>${badge(...grades[data.status])}</div>
+    <p class="muted">虚拟时间与账户，不连接实盘，不下单，不通知真实值班人。</p>
+    <div class="actions"><select id="scenario" aria-label="演练场景">${options}</select><button id="replayDay">标准日巡检</button><button id="exportReplay">导出报告</button></div>
+    <div class="replay-meta"><span>交易日 <strong>${escapeText(data.day || '—')}</strong></span><span>${escapeText(data.phase)}</span><time>回放时刻 ${escapeText(data.as_of.replace('T',' '))}</time></div>
+  </article>
+  <div class="grid"><article class="replay-checks">
+    <div class="sectionTitle"><h2>巡检结果</h2><small>${data.counts.ok} 项通过 · ${issues.length} 项待核查</small></div>
+    ${issues.length?`<div class="replay-issues">${checks(issues)}</div>`:''}
+    ${checks(data.checks.filter(row=>row.status==='ok'))}
+    <details><summary>当前时段不适用 · ${data.counts.skip} 项</summary>${checks(data.checks.filter(row=>row.status==='skip'))}</details>
+  </article><article><h2>订单时间线</h2>
+    ${data.orders.map(order=>`<div class="line"><strong>${escapeText(order.order)} · ${escapeText(states[order.state])}</strong><small>累计成交 ${order.filled} / ${order.qty}</small></div>`).join('')}
+    ${data.checks.some(row=>row.key==='journal' && row.action)?'<p class="muted">事件流核验失败，仅展示原始回报，不推断最终状态。</p>':''}
+    ${timeline?`<ol class="replay-flow">${timeline}</ol>`:empty('本场景无可展示的订单事件')}
+  </article></div>`;
+  byId('scenario').onchange = event=>{scenario=event.target.value; refresh();};
+  byId('replayDay').onclick = async ()=>{
+    const version = generation;
+    try {
+      const day = await request('trading/day');
+      if (version!==generation) return;
+      drawer('标准日巡检',`<p>独立模拟样例 · ${escapeText(day.day)} · 时段覆盖 ${day.covered} / ${day.expected}</p>
+        <p class="muted">不计入当前选择的故障场景。选择时段查看对应的模拟快照。</p>
+        ${day.periods.map(period=>`<button class="listButton" data-replay="${escapeText(period.scenario)}"><span>${escapeText(period.phase)} · ${escapeText(period.start.slice(5,16).replace('T',' '))}</span>${badge(...grades[period.status])}</button>`).join('')}`);
+      byId('details').querySelectorAll('[data-replay]').forEach(button=>button.onclick=()=>{
+        scenario=button.dataset.replay;
+        byId('drawer').close();
+        refresh();
+      });
+    } catch (error) { notice(error.message); }
+  };
+  byId('exportReplay').onclick = ()=>{
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    link.download = `simulation-${data.scenario}.json`;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+  };
 }
 
 function showAssets(data) {
@@ -186,7 +237,11 @@ function editAsset(data,type,index) {
 
 async function refresh() {
   const version = ++generation;
-  const path = active==='events' ? 'overview?'+new URLSearchParams({state:filter,q:search,page}) : active;
+  let path = active==='events' ? 'overview?'+new URLSearchParams({state:filter,q:search,page}) : active;
+  if (active==='trading') {
+    path += '?'+new URLSearchParams({scenario});
+    byId('trading').innerHTML = empty('正在核对模拟快照…');
+  }
   try {
     const data = await request(path);
     if (version!==generation) return;
@@ -195,15 +250,20 @@ async function refresh() {
       byId('account').textContent = `${user.name} · ${roles[user.role]}`;
       byId('auditTab').hidden = user.role!=='Admin';
       showEvents(data);
-    } else if (active==='assets') showAssets(data);
+    } else if (active==='trading') showTrading(data);
+    else if (active==='assets') showAssets(data);
     else if (active==='reports') byId('reports').innerHTML = `<article><h2>报告归档</h2>${data.map(name=>`<button class="listButton" data-file="${name}"><span>${periods[name.split('-')[0]]} · ${name.slice(-15,-5)}</span><span>查看 ›</span></button>`).join('') || empty('暂无报告，请检查定时巡检任务')}</article>`;
     else byId('audit').innerHTML = `<article><h2>最近的人工操作</h2>${data.map(item=>`<div>${activity(item)}<small>${escapeText(item.id)}</small></div>`).join('') || empty('暂无操作记录')}</article>`;
+    byId('demo').hidden = active==='trading' || !demoMode;
     byId('updated').textContent = new Date().toLocaleTimeString('zh-CN')+' 更新';
     byId('title').textContent = pages[active];
     for (const id of Object.keys(pages)) byId(id).hidden = id!==active;
     document.querySelectorAll('[data-page]').forEach(button=>button.setAttribute('aria-current',button.dataset.page===active));
     byId('signIn').hidden = true; byId('desk').hidden = false;
-  } catch (error) { byId('updated').textContent='刷新失败'; notice(error.message); }
+  } catch (error) {
+    if (active==='trading' && version===generation) byId('trading').innerHTML=empty('演练未完成，请刷新重试');
+    byId('updated').textContent='刷新失败'; notice(error.message);
+  }
 }
 
 byId('login').onsubmit = async event => {

@@ -1,0 +1,17 @@
+{
+  "mode": "simulation",
+  "account": "SIM-01",
+  "instrument": "DEMO-X",
+  "feeds": ["MD-A", "MD-B"],
+  "strategy": "DEMO-01",
+  "writer": "sim-primary",
+  "version": "v2.1",
+  "model": "model-03",
+  "parameters": "params-10",
+  "rules": "risk-07",
+  "limits": {
+    "clock_ms": 5, "quote_age_ms": 2000, "transport_ms": 100,
+    "spread_ticks": 3, "feed_skew_ms": 500, "heartbeat_ms": 3000,
+    "compute_ms": 2000, "ack_ms": 1500, "cancel_ms": 1500, "ledger_ms": 5000
+  }
+}

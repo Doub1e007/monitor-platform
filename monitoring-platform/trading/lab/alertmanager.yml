@@ -1,0 +1,11 @@
+route:
+  receiver: isolated-demo
+  group_by: [alertname, check, result]
+  group_wait: 1s
+  group_interval: 2s
+  repeat_interval: 1h
+receivers:
+  - name: isolated-demo
+    webhook_configs:
+      - url: http://webhook-receiver:5001/alert
+        send_resolved: true

@@ -1,0 +1,14 @@
+groups:
+  - name: offline-rehearsal
+    rules:
+      - alert: TradingSimulationFault
+        expr: trading_sim_check{job="trading-simulation",result=~"p0|p1|unknown"} == 1
+        labels: {env: simulation, severity: warning, team: trading-lab}
+        annotations:
+          summary: '仅模拟 · {{ $labels.check }} 检查为 {{ $labels.result }}，不涉及实盘'
+      - alert: TradingSimulationCollectorMissing
+        expr: up{job="trading-simulation"} == 0 or absent(trading_sim_check{job="trading-simulation",check="calendar"})
+        for: 15s
+        labels: {env: simulation, severity: warning, team: trading-lab}
+        annotations:
+          summary: 仅模拟 · 交易演练采集器不可用

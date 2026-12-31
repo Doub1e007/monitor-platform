@@ -16,8 +16,12 @@ from duty import schedule
 from notify import acknowledge
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'deploy'))
 import inventory
+from trading.daily import daily
+from trading.engine import rehearse
+from trading.simulator import DAY_SCENARIOS, SCENARIOS, sample_day
 
 UI = Path(__file__).with_name('ui')
 DATABASE = Path('notifications.db')
@@ -189,6 +193,17 @@ def api(db, user, path, params, body):
         return detail(db, match[1])
     if path == '/api/assets':
         return assets()
+    if path == '/api/trading':
+        scenario = params.get('scenario', ['healthy'])[0]
+        if scenario not in SCENARIOS:
+            raise Problem(400, '无此模拟场景')
+        return dict(rehearse(scenario), scenarios=SCENARIOS)
+    if path == '/api/trading/day':
+        snapshots = sample_day()
+        report = daily(snapshots[0]['scope']['day'], snapshots)
+        for period, name in zip(report['periods'], DAY_SCENARIOS):
+            period['scenario'] = name
+        return report
     if path == '/api/audit' and user['role'] == 'Admin':
         return [dict(row) for row in db.execute("SELECT * FROM timeline WHERE action IN ('acknowledged','demo_acknowledged','note','silence','retry','draft') ORDER BY at DESC LIMIT 300")]
     reports = ROOT / 'reports'

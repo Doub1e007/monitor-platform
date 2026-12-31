@@ -41,6 +41,7 @@ CI 的检查与演练任务固定使用 `ubuntu-24.04`，浏览器演练固定�
 python3 -B deploy/inventory.py --check
 python3 -B -m unittest discover -s deploy -b
 python3 -B -m unittest discover -s inspection -b
+python3 -B -m unittest discover -s trading -t . -b
 python3 -B -m unittest discover -s webhook -b
 bash tests/scripts.sh
 docker compose --env-file .env.example config -q
@@ -51,6 +52,7 @@ docker run --rm --network none --entrypoint /bin/promtool -v "$PWD/prometheus:/e
 | 独立演练 | 验证内容 |
 | --- | --- |
 | `python3 -B tests/observer.py` | 中心模拟停机、业务探测不中断、独立故障和恢复通知 |
+| `python3 -B tests/trading_lab.py` | 独立内部网络：模拟持仓不符，经 Prometheus、Alertmanager 写入演示网关，校验恢复为同一事件。见[交易演练](TRADING.md) |
 | `python3 -B tests/stack.py` | 502、HTTP 200 错误正文、恢复、单路日志断流、另一路继续、告警解除 |
 | `python3 -B tests/log_agent.py` | 测试令牌代理、主机标签、系统日志、多行应用日志、远端心跳、旧 Nginx 断点与重启续采 |
 | `python3 -B tests/recovery.py` | 临时卷与日周月报告恢复、拒绝覆盖、损坏检测 |

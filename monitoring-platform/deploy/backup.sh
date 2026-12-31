@@ -75,6 +75,7 @@ BACKUP_ITEMS=(
   "$PROJECT_ROOT/webhook"
   "$PROJECT_ROOT/deploy"
   "$PROJECT_ROOT/inspection"
+  "$PROJECT_ROOT/trading"
   "$PROJECT_ROOT/agent"
   "$PROJECT_ROOT/standby"
 )
@@ -175,7 +176,9 @@ SIZE="$(du -h "$BACKUP_FILE.part" | awk '{print $1}')"
 
 # 校验包完整性
 log_step "[3/4] 校验备份完整性"
-if tar -tzf "$BACKUP_FILE.part" docker-compose.yml prometheus/inventory.json webhook/server.py webhook/notify.py webhook/canary.py webhook/duty.py webhook/ops.py webhook/ui/index.html deploy/deploy.sh deploy/preflight.py inspection/main.py inspection/period.py alloy/config.alloy alloy/docker.alloy blackbox/config.yml >/dev/null 2>&1; then
+if tar -tzf "$BACKUP_FILE.part" docker-compose.yml prometheus/inventory.json webhook/server.py webhook/notify.py webhook/canary.py webhook/duty.py webhook/ops.py webhook/ui/index.html deploy/deploy.sh deploy/preflight.py inspection/main.py inspection/period.py \
+    trading/__init__.py trading/__main__.py trading/daily.py trading/engine.py trading/exporter.py trading/schedule.py trading/orders.py trading/simulator.py trading/calendar.json trading/profile.json \
+    alloy/config.alloy alloy/docker.alloy blackbox/config.yml >/dev/null 2>&1; then
   DIGEST=$(sha256sum "$BACKUP_FILE.part" | awk '{print $1}')
   printf '%s  %s\n' "$DIGEST" "$(basename "$BACKUP_FILE")" > "$BACKUP_FILE.sha256.part"
   mv -f "$BACKUP_FILE.sha256.part" "$BACKUP_FILE.sha256"

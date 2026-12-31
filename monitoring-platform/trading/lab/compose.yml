@@ -1,0 +1,32 @@
+name: trading-simulation
+networks:
+  default:
+    internal: true
+services:
+  replay:
+    image: python:3.12-alpine
+    read_only: true
+    working_dir: /app
+    volumes: ['..:/app/trading:ro']
+    command: ['python3', '-B', '-m', 'trading.exporter']
+    environment:
+      SIM_SCENARIO: ${SIM_SCENARIO:-healthy}
+  prometheus:
+    image: prom/prometheus:v2.53.1
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command: ['--config.file=/etc/alertmanager/alertmanager.yml','--cluster.listen-address=']
+    volumes: ['./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro']
+  webhook-receiver:
+    image: python:3.12-alpine
+    working_dir: /state
+    volumes: ['../../webhook:/app:ro', 'events:/state']
+    command: ['python3','-Bu','/app/server.py']
+    environment:
+      DEPLOY_ENV: demo
+      NOTIFY_MODE: demo
+volumes:
+  events:

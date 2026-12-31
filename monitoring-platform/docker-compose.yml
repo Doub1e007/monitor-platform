@@ -306,6 +306,7 @@ services:
     command: ['python3','-Bu','/platform/webhook/ops.py']
     volumes:
       - ./webhook:/platform/webhook:ro
+      - ./trading:/platform/trading:ro
       - ./deploy/inventory.py:/platform/deploy/inventory.py:ro
       - ./prometheus:/platform/prometheus:ro
       - ./reports:/platform/reports:ro

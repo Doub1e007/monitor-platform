@@ -73,5 +73,19 @@ th{background:#f4f7f9;white-space:nowrap;color:var(--muted)}
 td,th{padding:12px;border-bottom:1px solid var(--line)}td button{white-space:nowrap}
 .listButton{width:100%;display:flex;justify-content:space-between;text-align:left;padding:13px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;gap:15px}
 .danger{color:#aa3027}#details .muted{margin:10px 0}
+.replay-head .muted{margin-top:6px}
+.replay-head select{flex:1 1 230px;max-width:450px}
+.replay-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 20px;font-variant-numeric:tabular-nums}
+.replay-checks .line{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.replay-checks details{margin-top:18px;color:var(--muted);font-size:14px}
+.replay-checks summary{cursor:pointer}
+.replay-issues{background:#fff9f3;margin-top:15px;padding:0 15px 14px;border-radius:8px}
+.replay-issues .line:first-child{border:0}
+.replay-issues p{font-size:14px;margin-top:4px}
+.replay-flow{padding:0 0 0 17px;margin:21px 0 0 4px;border-left:2px solid var(--line);list-style:none}
+.replay-flow li{position:relative;margin-top:15px}
+.replay-flow li::before{content:'';position:absolute;left:-23px;top:6px;width:10px;height:10px;background:var(--accent);border-radius:50%}
+.replay-flow time,.replay-flow small{display:block;font-variant-numeric:tabular-nums}
+@media(max-width:1050px){nav{margin-left:0}nav button{padding:0 8px}.top{gap:5px}}
 @media(max-width:930px){.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:15px}nav{margin-left:1%}nav button{padding:0 9px}.top{gap:6px}}
 @media(max-width:750px){#signIn{grid-template-columns:1fr;margin-top:5vh;max-width:445px}.intro,#login{padding:26px}.intro h1{margin:18px 0 4px;font-size:26px}.intro svg{display:none}.top{flex-wrap:wrap;padding-top:12px}.brand{font-size:17px}nav{order:3;margin:0;overflow:auto;width:100%;gap:0}nav button{height:48px;font-size:14px;flex:1}.tiles{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:15px}.tiles button,article{padding:15px}.tiles b{font-size:26px}.wrap{width:93%}.heading{margin:18px 0 13px;gap:8px}.heading .muted{font-size:12px}.entry{grid-template-columns:1fr auto;gap:8px}.entry time{text-align:left}.entry>span:last-child{text-align:right}.grid{gap:0}aside{display:block}#account{max-width:110px}dialog{padding:0 16px 25px}#fields{grid-template-columns:1fr}td,th{padding:9px;min-width:76px}td:first-child{min-width:135px}#filter input{font-size:16px}.line>div{max-width:100%}}

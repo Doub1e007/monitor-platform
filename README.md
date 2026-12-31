@@ -41,11 +41,13 @@ bash deploy/monitor.sh health --all
 | 第八阶段 | [Python 巡检与每日运维报告](monitoring-platform/docs/INSPECTION.md) | 如何定时汇总昨天的数据与当前异常？ |
 | 第九阶段 | [值班台与变更审核](monitoring-platform/docs/DESK.md) | 谁在处理？怎样交接、静默、变更或下线目标？ |
 | 第十阶段 | [可靠发布与灾备](monitoring-platform/docs/RELIABILITY.md) | 发布失败如何退回？整机中断后如何继续告警和恢复？ |
+| 第十一阶段 | [量化交易运维演练](monitoring-platform/docs/TRADING.md) | 如何离线回放夜盘、行情断流、未知委托、持仓差异和整日巡检？ |
 
 ## 常用任务
 
 | 我要做什么 | 从哪里开始 |
 | --- | --- |
+| 不接实盘，先做交易故障演练 | 在 `monitoring-platform/` 运行 `python3 -B -m trading --scenario position_break`，或登录值班台 → 交易演练 |
 | 新接入一台 Linux 主机 | [采集端部署及资产清单](monitoring-platform/docs/FLEET.md) |
 | 添加网站、配置值班渠道或恢复备份 | [上线与故障处置](monitoring-platform/docs/OPERATIONS.md) |
 | 启停服务、查看日志、手动巡检 | [运维脚本参考](monitoring-platform/deploy/README.md) |

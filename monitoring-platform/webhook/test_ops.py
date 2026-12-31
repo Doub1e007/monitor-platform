@@ -53,6 +53,17 @@ class DeskTest(unittest.TestCase):
         with self.assertRaises(ops.Problem):
             ops.update(self.db, self.key, self.admin, {'action':'run','message':'invalid'})
 
+    def test_trading_replay_is_read_only_and_isolated(self):
+        before = self.db.total_changes
+        self.assertEqual(ops.api(self.db, self.viewer, '/api/trading', {'scenario':['stalled']}, None)['status'], 'p1')
+        with self.assertRaises(ops.Problem) as invalid:
+            ops.api(self.db, self.admin, '/api/trading', {'scenario':['not-a-scenario']}, None)
+        self.assertEqual(invalid.exception.status, 400)
+        with self.assertRaises(ops.Problem) as denied:
+            ops.api(self.db, self.admin, '/api/trading', {}, {'scenario':'stalled'})
+        self.assertEqual(denied.exception.status, 403)
+        self.assertEqual(before, self.db.total_changes)
+
     def test_roster(self):
         shift = dict(name='白班', team='ops', route='day', start='2026-01-01T09:00:00+08:00',end='2026-01-01T17:00:00+08:00')
         with self.assertRaises(ValueError):

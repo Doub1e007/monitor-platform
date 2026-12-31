@@ -38,6 +38,7 @@ usage() {
   check                环境检查
   inventory [--check | --change FILE [--apply]]  同步、检查或审核资产变更
   inspect [--notify] [--strict]  生成每日运维报告，可选推送摘要
+  trading [--list | --scenario NAME | --input FILE]  只读交易模拟巡检
   report weekly|monthly [--as-of DATE] [--notify]  汇总前一完整周或月
   deploy               自动部署（检查→拉镜像→启动→健康检查）
   rollout DIR [--apply]  兼容版本发布，默认仅预检
@@ -72,6 +73,10 @@ CMD="${1:-}"
 shift || true
 
 case "$CMD" in
+  trading)
+    cd "$PROJECT_ROOT"
+    python3 -B -m trading "$@"
+    ;;
   report)
     acquire_lock report
     python3 -B "$PROJECT_ROOT/inspection/period.py" "$@"

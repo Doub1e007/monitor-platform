@@ -22,6 +22,7 @@ jobs:
           python3 -B deploy/inventory.py --check
           python3 -B -m unittest discover -s deploy -b
           python3 -B -m unittest discover -s inspection -b
+          python3 -B -m unittest discover -s trading -t . -b
           docker pull prom/alertmanager:v0.27.0
           helper=$(docker create prom/alertmanager:v0.27.0)
           trap 'docker rm "$helper"' EXIT
@@ -32,6 +33,7 @@ jobs:
       - name: Configuration and alert rules
         run: |
           docker compose --env-file .env.example config -q
+          docker compose -f trading/lab/compose.yml config -q
           AGENT_IP=192.0.2.10 LOKI_PUSH_HOST=logs.example.invalid LOKI_TOKEN_FILE=/tmp/test-token LOG_HOSTNAME=test LOG_ENV=test LOG_TEAM=ops LOG_PROJECT=test APP_LOG_DIR=/tmp docker compose -f agent/docker-compose.yml -f agent/logs.compose.yml config -q
           docker run --rm --network none --entrypoint /bin/promtool -v "$PWD/prometheus:/etc/prometheus:ro" prom/prometheus:v2.53.1 check config /etc/prometheus/prometheus.yml
           docker run --rm --network none --entrypoint /bin/promtool -v "$PWD/prometheus:/etc/prometheus:ro" prom/prometheus:v2.53.1 test rules /etc/prometheus/rules/tests/{container_alerts,operations,reliability}_test.yml
@@ -44,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [stack, observer, recovery, rollout, console, log_agent]
+        scenario: [stack, observer, recovery, rollout, console, log_agent, trading_lab]
     steps:
       - uses: actions/checkout@v4
         with:

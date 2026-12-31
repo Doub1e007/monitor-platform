@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 unset PROJECT_ROOT BACKUP_DIR LOG_DIR LOCK_DIR SCRIPT_DIR BACKUP_DISABLE_REMOTE BACKUP_REMOTE_DIR BACKUP_REMOTE_HOST
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
-cp -R deploy inspection agent prometheus grafana webhook nginx blackbox promtail alloy standby loki alertmanager docker-compose.yml .env.example "$workspace/"
+cp -R deploy inspection trading agent prometheus grafana webhook nginx blackbox promtail alloy standby loki alertmanager docker-compose.yml .env.example "$workspace/"
 cd "$workspace"
 find deploy agent -name '*.sh' -exec sed -i 's/\r$//' {} +
 rm -f prometheus/textfile/backup.prom
@@ -49,9 +49,11 @@ if BACKUP_REMOTE_HOST='' BACKUP_REMOTE_DIR='' backup; then exit 1; fi
 backup || { cat backup.out; exit 1; }
 grep -x 'monitoring_backup_remote_success 1' "$state"
 BACKUP_DIR="$PWD/remote" RESTORE_DIR="$PWD/restored" backup --restore || { cat backup.out; exit 1; }
-for file in docker-compose.yml deploy/deploy.sh webhook/server.py inspection/main.py prometheus/inventory.json blackbox/config.yml; do
+for file in docker-compose.yml deploy/deploy.sh webhook/server.py inspection/main.py trading/engine.py trading/profile.json prometheus/inventory.json blackbox/config.yml; do
   cmp "$file" "restored/$file"
 done
+(cd restored && python3 -B -m trading --scenario healthy --strict > /dev/null)
+if bash deploy/monitor.sh trading --scenario dual_writer --strict > /dev/null; then exit 1; fi
 test ! -e restored/prometheus/textfile/backup.prom
 if BACKUP_DIR="$PWD/remote" RESTORE_DIR="$PWD/restored" backup --restore; then exit 1; fi
 if BACKUP_DIR="$PWD/remote" backup --restore; then exit 1; fi

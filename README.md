@@ -6,6 +6,8 @@
 
 ## 快速开始
 
+**只想试用[量化交易运维演练](monitoring-platform/docs/TRADING.md)？** 无需部署平台，在 `monitoring-platform/` 下用 Python 3.8+ 运行 `python3 -B -m trading --list` 即可查看场景。演练只回放模拟数据，不连接券商，不执行交易。
+
 在已安装 Docker Engine、Compose v2、Bash 和 Python 3.8+ 的 Linux 主机上，从仓库根目录执行：
 
 ```bash

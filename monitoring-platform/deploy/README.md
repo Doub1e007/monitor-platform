@@ -23,7 +23,8 @@ bash deploy/backup.sh        # 5. 配置备份
 
 | 脚本 | 功能 | 依赖 |
 |---|---|---|
-| `monitor.sh` | 运维入口，聚合 all / check / deploy / start / stop / restart / status / health / backup / logs / inventory / inspect | 其余脚本 |
+| `monitor.sh` | 运维入口，聚合 all / check / deploy / start / stop / restart / status / health / backup / logs / inventory / inspect / trading / report / rollout / remediate | 其余脚本 |
+| `monitor.sh trading` | [只读交易演练](../docs/TRADING.md)：离线回放故障、核对账务、巡检模拟交易日 | Python 3.8+ 标准库 |
 | `inventory.py` | 生成或检查主机清单、预期指标和采集目标 | Python 3.8+ |
 | `preflight.py` / `rollout.py` | 生产门禁、候选版本预检、失败回滚 | [发布与恢复](../docs/RELIABILITY.md) |
 | `recovery.py` | 独立离线卷快照、校验、恢复到新目标 | Docker、Python、临时工具镜像 |
@@ -45,6 +46,7 @@ monitoring-platform/
 ├── docker-compose.yml
 ├── .env / .env.example
 ├── prometheus/  alertmanager/  grafana/  loki/  alloy/  webhook/  standby/
+├── trading/          # 交易演练代码、样例日历与配置
 └── deploy/
     ├── monitor.sh        # 运维入口
     ├── check_env.sh      # 环境检查
@@ -101,7 +103,7 @@ STRICT_MODE=1 bash deploy/health_check.sh # 有失败即退出 1
 
 ### 5. 配置备份 `backup.sh`
 
-备份编排、`.env`、监控配置、Alloy、值班台和脚本，打包为 `backups/monitoring-config.<时间戳>.tar.gz`，**默认保留最近 7 份**。恢复需要配套 `.sha256` 和不存在的目标目录。数据卷与报告另做[离线快照](../docs/RELIABILITY.md)。
+备份编排、`.env`、监控配置、Alloy、值班台、交易演练目录 `trading/` 和脚本，打包为 `backups/monitoring-config.<时间戳>.tar.gz`，**默认保留最近 7 份**。脚本会校验演练核心代码、样例日历 `calendar.json` 和配置 `profile.json` 是否在归档中。恢复需要配套 `.sha256` 和不存在的目标目录。数据卷与报告另做[离线快照](../docs/RELIABILITY.md)。
 
 ```bash
 bash deploy/backup.sh                          # 备份
@@ -130,6 +132,18 @@ bash deploy/monitor.sh remediate inspection
 bash deploy/monitor.sh logs <服务名>    # 跟踪日志
 bash deploy/monitor.sh all              # 一键运维
 ```
+
+### 7. 只读交易演练 `monitor.sh trading`
+
+在 `monitoring-platform/` 下运行，无需启动 Docker。以下命令只使用模拟数据，不连接券商，也不会下单或撤单。
+
+```bash
+bash deploy/monitor.sh trading --list                     # 列出内置场景
+bash deploy/monitor.sh trading --scenario position_break  # 模拟持仓不一致，预期报告为 P0
+bash deploy/monitor.sh trading --day 2026-12-30 --strict  # 按样例日历巡检完整交易日
+```
+
+默认生成有效报告就返回 `0`，不代表没有异常。自动化检查请加 `--strict`：正常或确认休市返回 `0`，P0/P1 异常返回 `1`，无法判断或输入无效返回 `2`。详见[场景说明和结果判读](../docs/TRADING.md)。
 
 ## 环境变量
 

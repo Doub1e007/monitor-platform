@@ -56,6 +56,12 @@ curl -fsS http://127.0.0.1:5001/heartbeat
 | 通知网关 | `127.0.0.1:5001/heartbeat` | Watchdog 链路，非企业通知送达凭证 |
 | Blackbox Exporter | `127.0.0.1:9115/metrics` | HTTP/HTTPS 探测器自身指标 |
 
+### 验收交易演练（可选）
+
+登录值班台，打开「交易演练」，选择「对账 · 持仓差异」（`position_break`）。预期报告为 **P0**：内部持仓为 8，模拟柜台持仓为 10。切换到「标准日巡检」后，应看到独立正常样例的 6 个时段，不包含刚才的故障。
+
+从旧版升级时，请同步更新 `webhook/`、`trading/` 和 `docker-compose.yml`，并重建 `ops-console`，确认 `/platform/trading` 以只读方式挂载。演练通过不代表实盘系统可用。详见[交易演练手册](docs/TRADING.md)。
+
 ## 4. 配置变更与数据保留
 
 ```bash
